@@ -23,54 +23,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download original F3X interface icons
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p assets/f3x/icons
-          for id in 141741408 141741327 141896298 141741337 142073926 2326621485 141741366 141794324 141807775 141741444 141803491 141809090 141741323 141809596 141741393 141806786 141805275 141741418 141741341 141741412 2326685066 141911973 142074557 142074553 142074644 142074569 142074563; do
-            curl --fail --location --retry 6 --retry-all-errors --retry-delay 2 --retry-max-time 90 "https://raw.githubusercontent.com/2036Revolution/roblox-asset-storage/main/decals/${id}.png" -o "assets/f3x/icons/${id}.png"
-            test -s "assets/f3x/icons/${id}.png"
-          done
-
-      - name: Install Godot 4.8
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="4.8-stable"
-          BASE="https://github.com/godotengine/godot/releases/download/${VERSION}"
-          curl -fsSL "${BASE}/Godot_v4.8-stable_linux.x86_64.zip" -o /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          GODOT="$(find /tmp/godot -type f -name 'Godot_v4.8-stable_linux.x86_64' -print -quit)"
-          test -n "$GODOT"
-          chmod +x "$GODOT"
-          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
-
-      - name: Install Web export templates
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="4.8-stable"
-          curl -fsSL "https://github.com/godotengine/godot/releases/download/${VERSION}/Godot_v4.8-stable_export_templates.tpz" -o /tmp/templates.tpz
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
-          mkdir -p "$TEMPLATE_DIR"
-          unzip -q /tmp/templates.tpz -d /tmp/templates
-          TEMPLATE="$(find /tmp/templates -type f -name 'web_nothreads_release.zip' -print -quit)"
-          test -n "$TEMPLATE"
-          cp "$TEMPLATE" "$TEMPLATE_DIR/web_nothreads_release.zip"
-
-      - name: Validate project
-        run: |
-          "$GODOT" --headless --path . --editor --quit
-
-      - name: Runtime smoke test
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$GODOT" --headless --path . --quit-after 3 2>&1 | tee /tmp/smoke.log
-          # Godot exits 0 even when a script fails to load, so check the log.
-          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then exit 1; fi
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -92,16 +44,6 @@ jobs:
           test -s dist/materials/index.json
           mkdir -p ../build/editor
           cp -R dist/. ../build/editor/
-
-      - name: Export legacy Godot web client
-        run: |
-          set -euo pipefail
-          mkdir -p build/godot
-          "$GODOT" --headless --path . --export-release "Web" build/godot/index.html
-          test -s build/godot/index.html
-          grep -q "JavaScript" build/godot/index.html
-          test -s build/godot/index.wasm
-          test -s build/godot/index.pck
 
       - name: Add static landing page
         run: |
