@@ -378,6 +378,7 @@ func _select(p:Node3D, additive:bool=false):
  _refresh_selection_visuals()
  if selected!=null: _inspector_contents()
  _refresh_explorer()
+ _update_action_buttons()
 
 func _targets()->Array[Node3D]:
  var result:Array[Node3D]=[]
@@ -830,9 +831,10 @@ func _part_from_data(d:Dictionary)->Node3D:
 
 func _vec(a:Array)->Vector3: return Vector3(float(a[0]),float(a[1]),float(a[2]))
 
-func _workspace()->Dictionary:
+func _workspace(selection_only:bool=false)->Dictionary:
  var items=[]
- for p in parts:
+ var source=_targets() if selection_only else parts
+ for p in source:
   if is_instance_valid(p): items.append(_part_data(p))
  return {"format":"f3x-godot-workspace","version":1,"items":items}
 
@@ -883,11 +885,11 @@ func _redo():
 func _export():
  var d=AcceptDialog.new()
  d.title="Export workspace JSON"
- d.dialog_text="Godot workspace JSON · not the original Buildverse/F3X serialization."
+ d.dialog_text="Export selected objects as Godot workspace JSON. This is separate from original F3X and Buildverse formats."
  ui_layer.add_child(d)
  var edit=TextEdit.new()
  edit.custom_minimum_size=Vector2(560,300)
- edit.text=JSON.stringify(_workspace(),"  ")
+ edit.text=JSON.stringify(_workspace(true),"  ")
  d.add_child(edit)
  var copy=Button.new()
  copy.text="Copy JSON"
