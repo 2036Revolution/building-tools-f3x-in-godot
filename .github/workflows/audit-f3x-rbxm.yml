@@ -27,7 +27,7 @@ jobs:
           curl -fsSL "${BASE}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
           curl -fsSL "${BASE}/checksums.txt" -o /tmp/checksums.txt
           cd /tmp
-          sha256sum --check checksums.txt
+          sha256sum --check --ignore-missing checksums.txt
           unzip -q "${ARCHIVE}" -d /tmp/rbxm-kit
           BIN="$(find /tmp/rbxm-kit -type f -name 'rbxm-kit' -print -quit)"
           test -n "${BIN}"
