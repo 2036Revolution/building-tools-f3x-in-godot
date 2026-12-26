@@ -308,7 +308,9 @@ func _tool_window(n:String):
   "Texture": _button(col,"Choose image texture",_choose_texture)
   "Weld": _button(col,"Weld selected parts",_weld_selected)
   "Lighting": _button(col,"Add point light",_light)
-  "Decorate": _button(col,"Add sparkle particles",_particles)
+  "Decorate":
+   for effect in ["Fire","Smoke","Sparkles"]:
+    _button(col,"Add "+effect,_particles.bind(effect))
 
 func _description(n:String)->String:
  var d={"Move":"Move selected objects along an axis.","Resize":"Change selected object dimensions.","Rotate":"Rotate selected objects.","Paint":"Apply a color to selected objects.","Surface":"Choose surface shading.","Material":"Set material appearance.","Anchor":"Toggle anchoring.","Collision":"Toggle collision.","New Part":"Create a primitive part.","Mesh":"Change the selected mesh.","Texture":"Texture controls.","Weld":"Connect two selected parts.","Lighting":"Add lighting to selected parts.","Decorate":"Add decorative effects."}
@@ -347,6 +349,7 @@ func _new_part(shape_name:String="Block"):
   "Wedge": mesh.mesh=PrismMesh.new()
   _: mesh.mesh=BoxMesh.new()
  var m=StandardMaterial3D.new()
+ m.cull_mode=BaseMaterial3D.CULL_DISABLED
  m.albedo_color=color
  mesh.material_override=m
  p.add_child(mesh)
@@ -525,6 +528,7 @@ func _paint(c:Color):
   var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
   if mesh:
    var m=StandardMaterial3D.new()
+   m.cull_mode=BaseMaterial3D.CULL_DISABLED
    m.albedo_color=c
    mesh.material_override=m
  _save_history()
@@ -555,6 +559,7 @@ func _material(kind:String):
   var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
   if not mesh: continue
   var m=StandardMaterial3D.new()
+  m.cull_mode=BaseMaterial3D.CULL_DISABLED
   m.albedo_color=color
   match kind:
    "Metallic": m.metallic=.85; m.roughness=.2
@@ -610,6 +615,7 @@ func _apply_texture_file(path:String):
   var material=mesh.material_override as StandardMaterial3D
   if material==null:
    material=StandardMaterial3D.new()
+   material.cull_mode=BaseMaterial3D.CULL_DISABLED
    material.albedo_color=color
   material.albedo_texture=texture
   mesh.material_override=material
@@ -647,26 +653,115 @@ func _light():
   target.add_child(l)
  _save_history()
 
-func _particles():
+func _find_roblox_particle_texture(filename:String)->String:
+ var home=OS.get_environment("HOME")
+ var candidates=[
+  "res://assets/roblox/particles/"+filename,
+  "user://roblox-content/particles/"+filename,
+  "/Applications/Roblox.app/Contents/Resources/content/textures/particles/"+filename
+ ]
+ if not home.is_empty():
+  var versions=home+"/Library/Application Support/Roblox/Versions"
+  if DirAccess.dir_exists_absolute(versions):
+   for version in DirAccess.get_directories_at(versions):
+    candidates.append(versions+"/"+version+"/content/textures/particles/"+filename)
+ for path in candidates:
+  if FileAccess.file_exists(path):
+   return path
+ return ""
+
+func _fallback_particle_texture(kind:String)->Texture2D:
+ var image=Image.create(64,64,false,Image.FORMAT_RGBA8)
+ for y in range(64):
+  for x in range(64):
+   var nx=(float(x)-31.5)/31.5
+   var ny=(float(y)-31.5)/31.5
+   var radius=sqrt(nx*nx+ny*ny)
+   var alpha=0.0
+   match kind:
+    "Fire":
+     alpha=clampf((1.0-radius)*1.7,0.0,1.0)*clampf(1.25-ny*.3,0.0,1.0)
+    "Smoke":
+     alpha=exp(-radius*radius*4.2)*.78
+    _:
+     var horizontal=exp(-abs(ny)*10.0)*exp(-abs(nx)*1.8)
+     var vertical=exp(-abs(nx)*10.0)*exp(-abs(ny)*1.8)
+     alpha=clampf(max(horizontal,vertical),0.0,1.0)
+   image.set_pixel(x,y,Color(1,1,1,alpha))
+ return ImageTexture.create_from_image(image)
+
+func _roblox_particle_texture(kind:String)->Texture2D:
+ var filenames={"Fire":"fire_main.dds","Smoke":"smoke_main.dds","Sparkles":"sparkles_main.dds"}
+ var filename=str(filenames.get(kind,"sparkles_main.dds"))
+ var path=_find_roblox_particle_texture(filename)
+ if not path.is_empty():
+  var image=Image.load_from_file(path)
+  if image!=null and not image.is_empty():
+   return ImageTexture.create_from_image(image)
+  push_warning("Could not decode Roblox particle texture: "+path)
+ else:
+  push_warning("Roblox "+kind+" texture not found. Using the built-in compatibility fallback.")
+ return _fallback_particle_texture(kind)
+
+func _particles(kind:String):
  for target in _targets():
-  if target.get_node_or_null("F3XDecorativeParticles"): continue
+  var effect_name="F3X"+kind+"Effect"
+  if target.get_node_or_null(effect_name): continue
   var p=GPUParticles3D.new()
-  p.name="F3XDecorativeParticles"
-  p.amount=24
-  p.lifetime=1.5
+  p.name=effect_name
+  p.local_coords=true
   var process=ParticleProcessMaterial.new()
   process.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-  process.emission_sphere_radius=.35
-  process.initial_velocity_min=.4
-  process.initial_velocity_max=1.2
-  process.gravity=Vector3(0,.4,0)
+  process.emission_sphere_radius=.3
+  process.direction=Vector3(0,1,0)
+  var quad=QuadMesh.new()
+  var material=StandardMaterial3D.new()
+  material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+  material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+  material.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+  material.cull_mode=BaseMaterial3D.CULL_DISABLED
+  material.albedo_texture=_roblox_particle_texture(kind)
+  quad.material=material
+  match kind:
+   "Fire":
+    p.amount=40
+    p.lifetime=.9
+    process.spread=18.0
+    process.initial_velocity_min=.7
+    process.initial_velocity_max=1.8
+    process.gravity=Vector3(0,-.25,0)
+    process.scale_min=.45
+    process.scale_max=1.0
+    process.color=Color("#ec8b46")
+    quad.size=Vector2(.75,1.0)
+   "Smoke":
+    p.amount=32
+    p.lifetime=3.0
+    process.spread=28.0
+    process.initial_velocity_min=.2
+    process.initial_velocity_max=.8
+    process.gravity=Vector3(0,.25,0)
+    process.scale_min=.65
+    process.scale_max=1.45
+    process.color=Color("#999999")
+    quad.size=Vector2(1.0,1.0)
+   _:
+    p.amount=28
+    p.lifetime=1.5
+    process.spread=180.0
+    process.initial_velocity_min=.35
+    process.initial_velocity_max=1.3
+    process.gravity=Vector3(0,.2,0)
+    process.scale_min=.15
+    process.scale_max=.35
+    process.color=Color("#ffffff")
+    quad.size=Vector2(.4,.4)
   p.process_material=process
-  var particle_mesh=SphereMesh.new()
-  particle_mesh.radius=.05
-  particle_mesh.height=.1
-  p.draw_pass_1=particle_mesh
+  p.draw_pass_1=quad
+  p.visibility_aabb=AABB(Vector3(-2,-2,-2),Vector3(4,5,4))
   target.add_child(p)
  _save_history()
+ _status("Added Roblox-style "+kind+" effect")
 
 func _delete():
  var targets=_targets()
@@ -781,6 +876,7 @@ func _part_from_data(d:Dictionary)->Node3D:
    mesh.mesh=bm
  var md=d.get("material",{})
  var m=StandardMaterial3D.new()
+ m.cull_mode=BaseMaterial3D.CULL_DISABLED
  if md is Dictionary:
   m.albedo_color=Color(str(md.get("color",d.get("color","#d8e1e8"))))
   m.metallic=float(md.get("metallic",0.0))
