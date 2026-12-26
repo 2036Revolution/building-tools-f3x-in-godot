@@ -1,3 +1,9 @@
+> ⚠️ **VIBE-CODED PROJECT — NOT RECOMMENDED FOR USE**
+>
+> This repository was created with AI-assisted/vibe coding. Its code may contain bugs, security vulnerabilities, incomplete implementations, or untested functionality. It has not necessarily undergone independent security or quality review. Use at your own risk. **Not recommended for production or critical projects.**
+
+---
+
 # F3X Building Tools — Browser Workspace
 
 The primary editor is a browser-native 3D workspace built with Babylon.js and Havok physics. It is designed to run directly in mobile Safari and desktop browsers.
