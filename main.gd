@@ -135,9 +135,8 @@ func _ui():
   b.pressed.connect(_set_tool.bind(spec[0]))
   grid.add_child(b)
   tool_buttons[spec[0]]=b
- col.add_child(HSeparator.new())
  var actions=GridContainer.new()
- actions.columns=3
+ actions.columns=2
  col.add_child(actions)
  _action(actions,"Undo · Shift-Z","141741408",_undo)
  _action(actions,"Redo · Shift-Y","141741327",_redo)
@@ -171,7 +170,7 @@ func _ui():
  bar.offset_right=470
  bar.offset_bottom=-8
  bar.add_theme_stylebox_override("panel",_style(Color(.04,.05,.07,.84)))
- layer.add_child(bar)
+ ui_layer.add_child(bar)
  status=Label.new()
  bar.add_child(status)
  inspector=PanelContainer.new()
@@ -185,7 +184,7 @@ func _ui():
  inspector.offset_bottom=145
  inspector.visible=false
  inspector.add_theme_stylebox_override("panel",_style(Color("#202630")))
- layer.add_child(inspector)
+ ui_layer.add_child(inspector)
 
 func _style(c:Color)->StyleBoxFlat:
  var s=StyleBoxFlat.new()
@@ -638,7 +637,7 @@ func _export():
  var d=AcceptDialog.new()
  d.title="Export workspace JSON"
  d.dialog_text="Godot workspace JSON · not the original Buildverse/F3X serialization."
- get_child(0).add_child(d)
+ ui_layer.add_child(d)
  var edit=TextEdit.new()
  edit.custom_minimum_size=Vector2(560,300)
  edit.text=JSON.stringify(_workspace(),"  ")
@@ -677,7 +676,7 @@ func _toggle_explorer():
  explorer.position=Vector2(16,70)
  explorer.custom_minimum_size=Vector2(245,340)
  explorer.add_theme_stylebox_override("panel",_style(Color("#202630")))
- get_child(0).add_child(explorer)
+ ui_layer.add_child(explorer)
  _refresh_explorer()
 
 func _refresh_explorer():
