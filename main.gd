@@ -94,27 +94,42 @@ func _ui():
  dock.name="F3XRightDock"
  dock.anchor_left=1
  dock.anchor_right=1
- dock.anchor_top=.5
- dock.anchor_bottom=.5
- dock.offset_left=-91
- dock.offset_right=-9
- dock.offset_top=-190
- dock.offset_bottom=190
- dock.add_theme_stylebox_override("panel",_style(Color(.055,.065,.085,.94)))
+ dock.anchor_top=.6
+ dock.anchor_bottom=.6
+ dock.offset_left=-80
+ dock.offset_right=-10
+ dock.offset_top=-192
+ dock.offset_bottom=192
+ var dock_style=_style(Color(0,0,0,.8))
+ dock_style.content_margin_left=0
+ dock_style.content_margin_right=0
+ dock_style.content_margin_top=0
+ dock_style.content_margin_bottom=0
+ dock.add_theme_stylebox_override("panel",dock_style)
  ui_layer.add_child(dock)
  var col=VBoxContainer.new()
- col.add_theme_constant_override("separation",3)
+ col.add_theme_constant_override("separation",1)
  dock.add_child(col)
  var grid=GridContainer.new()
  grid.columns=2
- grid.add_theme_constant_override("h_separation",2)
- grid.add_theme_constant_override("v_separation",2)
+ grid.add_theme_constant_override("h_separation",0)
+ grid.add_theme_constant_override("v_separation",0)
  col.add_child(grid)
  for spec in TOOLS:
   var b=Button.new()
-  b.text=spec[2]
   b.tooltip_text=spec[0]+" Tool · "+spec[1]
   b.custom_minimum_size=Vector2(35,35)
+  b.icon=_asset_texture(spec[3])
+  b.expand_icon=true
+  b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  b.text=""
+  var hotkey=Label.new()
+  hotkey.text=spec[1]
+  hotkey.position=Vector2(3,1)
+  hotkey.add_theme_font_size_override("font_size",9)
+  hotkey.add_theme_color_override("font_color",Color.WHITE)
+  hotkey.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  b.add_child(hotkey)
   b.toggle_mode=true
   b.focus_mode=Control.FOCUS_NONE
   b.pressed.connect(_set_tool.bind(spec[0]))
@@ -124,16 +139,29 @@ func _ui():
  var actions=GridContainer.new()
  actions.columns=3
  col.add_child(actions)
- _action(actions,"↶","Undo · Shift-Z",_undo)
- _action(actions,"↷","Redo · Shift-Y",_redo)
- _action(actions,"×","Delete · Shift-X",_delete)
- _action(actions,"⇧","Export · Shift-P",_export)
- _action(actions,"+","Clone · Shift-C",_clone)
- _action(actions,"▤","Explorer · Shift-H",_toggle_explorer)
+ _action(actions,"Undo · Shift-Z","141741408",_undo)
+ _action(actions,"Redo · Shift-Y","141741327",_redo)
+ _action(actions,"Delete · Shift-X","141896298",_delete)
+ _action(actions,"Export · Shift-P","141741337",_export)
+ _action(actions,"Clone · Shift-C","142073926",_clone)
+ _action(actions,"Explorer · Shift-H","2326621485",_toggle_explorer)
+ var about=HBoxContainer.new()
+ about.custom_minimum_size=Vector2(70,32)
+ col.add_child(about)
+ var signature=TextureRect.new()
+ signature.texture=_asset_texture("2326685066")
+ signature.custom_minimum_size=Vector2(38,28)
+ signature.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ signature.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ signature.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ about.add_child(signature)
  var help=Button.new()
- help.text="F3X  ?"
+ help.icon=_asset_texture("141911973")
+ help.expand_icon=true
+ help.custom_minimum_size=Vector2(30,30)
+ help.tooltip_text="F3X Help"
  help.pressed.connect(_help)
- col.add_child(help)
+ about.add_child(help)
  var bar=PanelContainer.new()
  bar.anchor_left=0
  bar.anchor_top=1
@@ -169,11 +197,18 @@ func _style(c:Color)->StyleBoxFlat:
  s.content_margin_bottom=7
  return s
 
-func _action(parent:GridContainer,glyph:String,tip:String,fn:Callable):
+func _asset_texture(asset_id:String)->Texture2D:
+ var path="res://assets/f3x/icons/"+asset_id+".png"
+ if ResourceLoader.exists(path): return load(path) as Texture2D
+ return null
+
+func _action(parent:GridContainer,tip:String,asset_id:String,fn:Callable):
  var b=Button.new()
- b.text=glyph
  b.tooltip_text=tip
- b.custom_minimum_size=Vector2(25,27)
+ b.custom_minimum_size=Vector2(35,35)
+ b.icon=_asset_texture(asset_id)
+ b.expand_icon=true
+ b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
  b.pressed.connect(fn)
  parent.add_child(b)
 
