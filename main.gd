@@ -200,6 +200,10 @@ func _style(c:Color)->StyleBoxFlat:
  s.content_margin_bottom=7
  return s
 
+func _configure_part_material(material:StandardMaterial3D)->StandardMaterial3D:
+ material.cull_mode=BaseMaterial3D.CULL_DISABLED
+ return material
+
 func _asset_texture(asset_id:String)->Texture2D:
  var path="res://assets/f3x/icons/"+asset_id+".png"
  if ResourceLoader.exists(path): return load(path) as Texture2D
@@ -346,7 +350,7 @@ func _new_part(shape_name:String="Block"):
   "Cylinder": mesh.mesh=CylinderMesh.new()
   "Wedge": mesh.mesh=PrismMesh.new()
   _: mesh.mesh=BoxMesh.new()
- var m=StandardMaterial3D.new()
+ var m=_configure_part_material(StandardMaterial3D.new())
  m.albedo_color=color
  mesh.material_override=m
  p.add_child(mesh)
@@ -524,7 +528,7 @@ func _paint(c:Color):
  for target in targets:
   var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
   if mesh:
-   var m=StandardMaterial3D.new()
+   var m=_configure_part_material(StandardMaterial3D.new())
    m.albedo_color=c
    mesh.material_override=m
  _save_history()
@@ -554,7 +558,7 @@ func _material(kind:String):
  for target in targets:
   var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
   if not mesh: continue
-  var m=StandardMaterial3D.new()
+  var m=_configure_part_material(StandardMaterial3D.new())
   m.albedo_color=color
   match kind:
    "Metallic": m.metallic=.85; m.roughness=.2
@@ -609,7 +613,7 @@ func _apply_texture_file(path:String):
   if not mesh: continue
   var material=mesh.material_override as StandardMaterial3D
   if material==null:
-   material=StandardMaterial3D.new()
+   material=_configure_part_material(StandardMaterial3D.new())
    material.albedo_color=color
   material.albedo_texture=texture
   mesh.material_override=material
@@ -780,7 +784,7 @@ func _part_from_data(d:Dictionary)->Node3D:
    bm.size=size
    mesh.mesh=bm
  var md=d.get("material",{})
- var m=StandardMaterial3D.new()
+ var m=_configure_part_material(StandardMaterial3D.new())
  if md is Dictionary:
   m.albedo_color=Color(str(md.get("color",d.get("color","#d8e1e8"))))
   m.metallic=float(md.get("metallic",0.0))
