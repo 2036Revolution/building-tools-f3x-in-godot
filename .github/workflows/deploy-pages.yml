@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           mkdir -p assets/f3x/icons
           for id in 141741408 141741327 141896298 141741337 142073926 2326621485 141741366 141794324 141807775 141741444 141803491 141809090 141741323 141809596 141741393 141806786 141805275 141741418 141741341 141741412 2326685066 141911973 142074557 142074553 142074644 142074569 142074563; do
-            curl -fsSL "https://raw.githubusercontent.com/2036Revolution/roblox-asset-storage/main/decals/${id}.png" -o "assets/f3x/icons/${id}.png"
+            curl --fail --location --retry 6 --retry-all-errors --retry-delay 2 --retry-max-time 90 "https://raw.githubusercontent.com/2036Revolution/roblox-asset-storage/main/decals/${id}.png" -o "assets/f3x/icons/${id}.png"
             test -s "assets/f3x/icons/${id}.png"
           done
 
@@ -63,10 +63,18 @@ jobs:
         run: |
           "$GODOT" --headless --path . --editor --quit
 
+      - name: Runtime smoke test
+        run: |
+          "$GODOT" --headless --path . --quit-after 3
+
       - name: Export web client
         run: |
           mkdir -p build
           "$GODOT" --headless --path . --export-release "Web" build/index.html
+          test -s build/index.html
+          grep -q "JavaScript" build/index.html
+          test -s build/index.wasm
+          test -s build/index.pck
 
       - name: Check out RBX-to-Godot browser preview
         uses: actions/checkout@v4
