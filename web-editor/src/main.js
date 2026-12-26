@@ -1,8 +1,9 @@
 import "@fontsource-variable/montserrat/wght.css";
 import "./style.css";
-import { closeMenus, h, img, manualWindow, notify, richText } from "./gui.js";
+import { closeMenus, h, img, manualWindow, notify } from "./gui.js";
 import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
 import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
+import { openExport } from "./export.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -41,12 +42,8 @@ $("file").onchange = async (e) => {
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
 function exportDialog() {
   if (!S.sel.length) return;
-  document.querySelector(".manual")?.remove();
-  const data = toFile(S.sel), n = selParts().length, el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } }, h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() }),
-    richText(`<font face="GothamBlack" size="16">Export</font>\n${n} part${n === 1 ? "" : "s"} selected.\n`),
-    h("p", { className: "manual-note", textContent: "This file opens in this editor. It isn't the F3X export code that Roblox Studio reads, because F3X's export service has shut down." }),
-    h("div", { className: "row" }, h("button", { className: "go", textContent: "Download file", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }), h("button", { className: "go alt", textContent: "Copy", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); el.remove(); } catch { notify("Your browser didn't allow copying.", "error"); } } })));
-  document.body.append(el);
+  const data = toFile(S.sel);
+  openExport({ items: data.items, download: () => save(data, "f3x-export.json"), copy: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); return true; } catch { notify("Your browser didn't allow copying.", "error"); return false; } } });
 }
 
 /* ---------- explorer ---------- */
@@ -179,7 +176,7 @@ function selectInside() { // Shift-K: parts sitting inside the selected ones
   select(inside.map((p) => p.id));
 }
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { document.querySelector(".manual")?.remove(); closeMenus(); return; }
+  if (e.key === "Escape") { document.querySelector(".manual")?.remove(); document.querySelector(".export")?.remove(); closeMenus(); return; }
   if (typing() || e.altKey) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };

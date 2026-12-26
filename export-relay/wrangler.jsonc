@@ -1,0 +1,7 @@
+{
+  "name": "f3x-export-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // Sites whose pages may use this relay, separated by commas.
+  "vars": { "ALLOWED_ORIGINS": "https://2036revolution.github.io" }
+}
