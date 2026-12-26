@@ -1,0 +1,59 @@
+name: Audit F3X RBXM
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "F3X Tool.rbxm"
+      - ".github/workflows/audit-f3x-rbxm.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download rbxm-kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="v0.2.0"
+          BASE="https://github.com/okeanskiy/rbxm-kit/releases/download/${VERSION}"
+          curl -fsSL "${BASE}/rbxm-kit-${VERSION}-linux-x86_64.zip" -o /tmp/rbxm-kit.zip
+          curl -fsSL "${BASE}/checksums.txt" -o /tmp/checksums.txt
+          cd /tmp
+          sha256sum --check --ignore-missing checksums.txt
+          unzip -q rbxm-kit.zip -d rbxm-kit
+          find rbxm-kit -type f -maxdepth 3 -print
+          BIN="$(find rbxm-kit -type f -name 'rbxm-kit' -print -quit)"
+          test -n "${BIN}"
+          chmod +x "${BIN}"
+          echo "${BIN}" >> "$GITHUB_PATH"
+
+      - name: Inspect model and extract script sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+          rbxm-kit inspect "F3X Tool.rbxm" > audit/instance-inventory.txt
+          rbxm-kit scripts "F3X Tool.rbxm" --full > audit/script-sources.txt
+          {
+            echo "F3X RBXM audit"
+            echo
+            echo "Model file: F3X Tool.rbxm"
+            echo "Model size: $(wc -c < 'F3X Tool.rbxm') bytes"
+            echo
+            echo "Asset references found in readable model metadata:"
+            grep -aEo 'rbxassetid://[0-9]+' 'F3X Tool.rbxm' | sort -u || true
+          } > audit/README.txt
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: f3x-rbxm-audit
+          path: audit/
+          if-no-files-found: error
