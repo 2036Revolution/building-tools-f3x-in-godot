@@ -33,7 +33,7 @@ jobs:
           BIN="$(find /tmp/rbxm-kit -type f -name 'rbxm-kit' -print -quit)"
           test -n "${BIN}"
           chmod +x "${BIN}"
-          echo "${BIN}" >> "$GITHUB_PATH"
+          echo "$(dirname "${BIN}")" >> "$GITHUB_PATH"
 
       - name: Inspect original model and extract original scripts
         shell: bash
