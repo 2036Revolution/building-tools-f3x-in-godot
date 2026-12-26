@@ -519,54 +519,62 @@ func _collision():
  _inspector_contents()
 
 func _material(kind:String):
- if not is_instance_valid(selected): return
- var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
- if not mesh: return
- var m=StandardMaterial3D.new()
- m.albedo_color=color
- match kind:
-  "Metallic": m.metallic=.85; m.roughness=.2
-  "Rough": m.roughness=1
-  "Glass": m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a=.4
-  "Emissive": m.emission_enabled=true; m.emission=color
- mesh.material_override=m
+ var targets=_targets()
+ if targets.is_empty(): return
+ for target in targets:
+  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+  if not mesh: continue
+  var m=StandardMaterial3D.new()
+  m.albedo_color=color
+  match kind:
+   "Metallic": m.metallic=.85; m.roughness=.2
+   "Rough": m.roughness=1
+   "Glass": m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a=.4
+   "Emissive": m.emission_enabled=true; m.emission=color
+  mesh.material_override=m
  _save_history()
 
 func _mesh(kind:String):
- if not is_instance_valid(selected): return
- var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
- if not mesh: return
- match kind:
-  "Sphere": mesh.mesh=SphereMesh.new()
-  "Cylinder": mesh.mesh=CylinderMesh.new()
-  "Capsule": mesh.mesh=CapsuleMesh.new()
-  "Torus": mesh.mesh=TorusMesh.new()
-  _: mesh.mesh=BoxMesh.new()
- selected.set_meta("shape",kind)
+ var targets=_targets()
+ if targets.is_empty(): return
+ for target in targets:
+  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+  if not mesh: continue
+  match kind:
+   "Sphere": mesh.mesh=SphereMesh.new()
+   "Cylinder": mesh.mesh=CylinderMesh.new()
+   "Capsule": mesh.mesh=CapsuleMesh.new()
+   "Torus": mesh.mesh=TorusMesh.new()
+   _: mesh.mesh=BoxMesh.new()
+  target.set_meta("shape",kind)
  _save_history()
 
 func _surface(smooth:bool):
- if not is_instance_valid(selected): return
- var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
- if mesh and mesh.mesh is PrimitiveMesh: (mesh.mesh as PrimitiveMesh).add_uv2=smooth
+ for target in _targets():
+  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+  if mesh:
+   var material=mesh.material_override as StandardMaterial3D
+   if material:
+    material.roughness=0.35 if smooth else 1.0
  _save_history()
 
 func _light():
- if not is_instance_valid(selected): return
- if selected.get_node_or_null("F3XPointLight"): return
- var l=OmniLight3D.new()
- l.name="F3XPointLight"
- l.position=Vector3(0,1,0)
- selected.add_child(l)
+ for target in _targets():
+  if target.get_node_or_null("F3XPointLight"): continue
+  var l=OmniLight3D.new()
+  l.name="F3XPointLight"
+  l.position=Vector3(0,1,0)
+  target.add_child(l)
  _save_history()
 
 func _particles():
- if not is_instance_valid(selected): return
- var p=GPUParticles3D.new()
- p.name="F3XDecorativeParticles"
- p.amount=24
- p.lifetime=1.5
- selected.add_child(p)
+ for target in _targets():
+  if target.get_node_or_null("F3XDecorativeParticles"): continue
+  var p=GPUParticles3D.new()
+  p.name="F3XDecorativeParticles"
+  p.amount=24
+  p.lifetime=1.5
+  target.add_child(p)
  _save_history()
 
 func _delete():
@@ -656,6 +664,8 @@ func _save_history():
 
 func _restore(data:Dictionary):
  restoring=true
+ selected_items.clear()
+ selected=null
  for p in parts:
   if is_instance_valid(p): p.queue_free()
  parts.clear()
