@@ -16,6 +16,7 @@ var pan := false
 var active_tool := "Move"
 var parts: Array[Node3D] = []
 var selected: Node3D
+var selected_items: Array[Node3D] = []
 var tool_buttons := {}
 var tool_windows := {}
 var explorer: PanelContainer
@@ -344,11 +345,35 @@ func _new_part(shape_name:String="Block"):
 func _snap(v:Vector3)->Vector3:
  return Vector3(round(v.x),round(v.y),round(v.z))
 
-func _select(p:Node3D):
- selected=p
- inspector.visible=(p!=null)
- if p!=null: _inspector_contents()
+func _select(p:Node3D, additive:bool=false):
+ if not additive: selected_items.clear()
+ if p != null:
+  if additive and selected_items.has(p):
+   selected_items.erase(p)
+  elif not selected_items.has(p):
+   selected_items.append(p)
+ selected=selected_items.back() if not selected_items.is_empty() else null
+ inspector.visible=(selected!=null)
+ _refresh_selection_visuals()
+ if selected!=null: _inspector_contents()
  _refresh_explorer()
+
+func _targets()->Array[Node3D]:
+ var result:Array[Node3D]=[]
+ for p in selected_items:
+  if is_instance_valid(p): result.append(p)
+ if result.is_empty() and is_instance_valid(selected): result.append(selected)
+ return result
+
+func _refresh_selection_visuals():
+ var highlight=StandardMaterial3D.new()
+ highlight.albedo_color=Color(0.25,0.62,1.0,0.22)
+ highlight.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+ highlight.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+ for p in parts:
+  if not is_instance_valid(p): continue
+  var mesh=p.get_node_or_null("Geometry") as MeshInstance3D
+  if mesh: mesh.material_overlay=highlight if selected_items.has(p) else null
 
 func _inspector_contents():
  for c in inspector.get_children(): c.queue_free()
@@ -419,13 +444,16 @@ func _hotkey(e:InputEventKey):
    KEY_C: _clone()
    KEY_P: _export()
    KEY_H: _toggle_explorer()
+   KEY_G: _group_selected("Model")
+   KEY_F: _group_selected("Folder")
+   KEY_U: _ungroup_selected()
   return
  var keys={KEY_Z:"Move",KEY_X:"Resize",KEY_C:"Rotate",KEY_V:"Paint",KEY_B:"Surface",KEY_N:"Material",KEY_M:"Anchor",KEY_K:"Collision",KEY_J:"New Part",KEY_H:"Mesh",KEY_G:"Texture",KEY_F:"Weld",KEY_U:"Lighting",KEY_P:"Decorate"}
  if keys.has(e.keycode): _set_tool(keys[e.keycode])
 
 func _click(pos:Vector2):
  var h=_hit(pos)
- if h.is_empty(): _select(null); return
+ if h.is_empty():\n  if not Input.is_key_pressed(KEY_SHIFT): _select(null)\n  return
  var obj=h.collider
  if parts.has(obj):
   _select(obj)
@@ -442,43 +470,51 @@ func _click(pos:Vector2):
  elif active_tool=="New Part": _new_part()
 
 func _transform(kind:String):
- if not is_instance_valid(selected): _status("Select a part first"); return
+ var targets=_targets()
+ if targets.is_empty(): _status("Select a part first"); return
  var a=Vector3.RIGHT if axis=="X" else (Vector3.UP if axis=="Y" else Vector3.BACK)
- if kind=="Move": selected.position=_snap(selected.position+a*amount)
- elif kind=="Rotate": selected.rotate(a,deg_to_rad(amount))
- elif kind=="Resize":
-  var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
-  if mesh and mesh.mesh is BoxMesh: (mesh.mesh as BoxMesh).size+=a*amount
-  var cs=selected.get_node_or_null("Collision") as CollisionShape3D
-  if cs and cs.shape is BoxShape3D: (cs.shape as BoxShape3D).size+=a*amount
+ for target in targets:
+  if kind=="Move": target.position=_snap(target.position+a*amount)
+  elif kind=="Rotate": target.rotate(a,deg_to_rad(amount))
+  elif kind=="Resize":
+   var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+   if mesh and mesh.mesh is BoxMesh:
+    var size=(mesh.mesh as BoxMesh).size+a*amount
+    (mesh.mesh as BoxMesh).size=size.max(Vector3(.1,.1,.1))
+   var cs=target.get_node_or_null("Collision") as CollisionShape3D
+   if cs and cs.shape is BoxShape3D:
+    var size=(cs.shape as BoxShape3D).size+a*amount
+    (cs.shape as BoxShape3D).size=size.max(Vector3(.1,.1,.1))
  _save_history()
  _inspector_contents()
  _status(kind+" applied")
 
 func _paint(c:Color):
  color=c
- if not is_instance_valid(selected): _status("Color selected"); return
- var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
- if mesh:
-  var m=StandardMaterial3D.new()
-  m.albedo_color=c
-  mesh.material_override=m
+ var targets=_targets()
+ if targets.is_empty(): _status("Color selected"); return
+ for target in targets:
+  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+  if mesh:
+   var m=StandardMaterial3D.new()
+   m.albedo_color=c
+   mesh.material_override=m
  _save_history()
  _status("Paint applied")
 
 func _anchor():
- if not is_instance_valid(selected): return
- selected.set_meta("anchored",not bool(selected.get_meta("anchored",true)))
+ for target in _targets():
+  target.set_meta("anchored",not bool(target.get_meta("anchored",true)))
  _save_history()
  _inspector_contents()
  _status("Anchored: "+str(selected.get_meta("anchored")))
 
 func _collision():
- if not is_instance_valid(selected): return
- var enabled=not bool(selected.get_meta("collision",true))
- selected.set_meta("collision",enabled)
- var cs=selected.get_node_or_null("Collision") as CollisionShape3D
- if cs: cs.disabled=not enabled
+ for target in _targets():
+  var enabled=not bool(target.get_meta("collision",true))
+  target.set_meta("collision",enabled)
+  var cs=target.get_node_or_null("Collision") as CollisionShape3D
+  if cs: cs.disabled=not enabled
  _save_history()
  _inspector_contents()
 
@@ -534,25 +570,38 @@ func _particles():
  _save_history()
 
 func _delete():
- if not is_instance_valid(selected): return
- parts.erase(selected)
- selected.queue_free()
+ var targets=_targets()
+ if targets.is_empty(): return
+ for target in targets:
+  parts.erase(target)
+  target.queue_free()
+ selected_items.clear()
  selected=null
  inspector.visible=false
+ _refresh_selection_visuals()
  _save_history()
  _refresh_explorer()
  _status("Deleted part")
 
 func _clone():
- if not is_instance_valid(selected): _status("Select a part first"); return
- var data=_part_data(selected)
- data["position"]=[selected.position.x+2,selected.position.y,selected.position.z]
- var p=_part_from_data(data)
- add_child(p)
- parts.append(p)
- _select(p)
+ var targets=_targets()
+ if targets.is_empty(): _status("Select a part first"); return
+ var clones:Array[Node3D]=[]
+ for target in targets:
+  var data=_part_data(target)
+  data["position"]=[target.position.x+2,target.position.y,target.position.z]
+  var p=_part_from_data(data)
+  add_child(p)
+  parts.append(p)
+  clones.append(p)
+ selected_items=clones
+ selected=clones.back()
+ inspector.visible=true
+ _refresh_selection_visuals()
+ _inspector_contents()
  _save_history()
- _status("Cloned part")
+ _refresh_explorer()
+ _status("Cloned %d part(s)" % clones.size())
 
 func _part_data(p:Node3D)->Dictionary:
  var mesh=p.get_node_or_null("Geometry") as MeshInstance3D
@@ -702,10 +751,37 @@ func _refresh_explorer():
  list.item_selected.connect(_explorer_select)
  col.add_child(list)
  _button(col,"Import JSON",_import)
+ _button(col,"Group as Model · Shift-G",_group_selected.bind("Model"))
+ _button(col,"Group as Folder · Shift-F",_group_selected.bind("Folder"))
+ _button(col,"Ungroup · Shift-U",_ungroup_selected)
  _button(col,"Properties",func(): inspector.visible=true)
 
 func _explorer_select(i:int):
  if i>0 and i-1<parts.size(): _select(parts[i-1])
+
+func _group_selected(group_type:String):
+ var targets=_targets()
+ if targets.size()<2: _status("Select at least two parts to group"); return
+ var group=Node3D.new()
+ group.name=group_type
+ add_child(group)
+ for target in targets: target.reparent(group,true)
+ _save_history()
+ _refresh_explorer()
+ _status("Grouped %d parts as %s" % [targets.size(),group_type])
+
+func _ungroup_selected():
+ var targets=_targets()
+ var groups:Array[Node]=[]
+ for target in targets:
+  var parent=target.get_parent()
+  if parent!=self and not groups.has(parent):
+   target.reparent(self,true)
+   if parent.get_child_count()==0: groups.append(parent)
+ for group in groups: group.queue_free()
+ _save_history()
+ _refresh_explorer()
+ _status("Ungrouped selection")
 
 func _help():
  var d=AcceptDialog.new()
