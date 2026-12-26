@@ -35,6 +35,15 @@ export function placeCamera() {
   camera.setTarget(view.target); camera.computeWorldMatrix(true);
 }
 export const orbit = (dx, dy) => { view.yaw -= dx * 0.006; view.pitch += dy * 0.006; placeCamera(); };
+// Roblox Studio's right-drag: turn on the spot, keeping the camera where it is.
+export function look(dx, dy) {
+  const at = camera.position.clone();
+  view.yaw -= dx * 0.005; view.pitch = Math.max(-1.5, Math.min(1.5, view.pitch + dy * 0.005));
+  const c = Math.cos(view.pitch);
+  view.target.copyFrom(at).subtractInPlace(new Vector3(c * Math.sin(view.yaw), Math.sin(view.pitch), c * Math.cos(view.yaw)).scale(view.dist)); placeCamera();
+}
+// Roblox Studio's scroll: fly toward whatever is under the pointer.
+export function dolly(x, y, studs) { view.target.addInPlace(rayAt(x, y).direction.scale(studs)); placeCamera(); }
 export function pan(dx, dy) {
   const k = (2 * Math.tan(camera.fov / 2) * view.dist) / canvas.clientHeight, m = camera.getWorldMatrix();
   view.target.addInPlace(Vector3.TransformNormal(new Vector3(1, 0, 0), m).scale(-dx * k)).addInPlace(Vector3.TransformNormal(new Vector3(0, 1, 0), m).scale(dy * k));
