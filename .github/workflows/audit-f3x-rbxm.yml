@@ -1,4 +1,5 @@
 name: Audit F3X RBXM
+# The audit validates only the downloaded Linux x86_64 archive against the release checksum.
 
 on:
   workflow_dispatch:
