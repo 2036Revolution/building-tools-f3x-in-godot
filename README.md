@@ -4,7 +4,7 @@ Browser-playable Godot 4.8 building workspace, developed against the audited ori
 
 ## Play
 
-https://2036revolution.github.io/building-tools-f3x-in-godot/
+https://2036revolution.github.io/building-tools-f3x-in-godot/ (project landing page; the Godot editor will be linked separately)
 
 GitHub Actions validates and exports the Web build on pushes to `main`.
 
