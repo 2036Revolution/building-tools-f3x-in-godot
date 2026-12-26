@@ -104,7 +104,7 @@ addEventListener("resize", resize); addEventListener("orientationchange", () => 
 let saveTimer = 0;
 const fileSize = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(2)} MB`);
 let bytes = null;
-$("top").append($("stats")); // last in the bar, so it follows however many buttons there are
+$("top").append(h("div", { id: "stats", title: "Parts in this build, and the size of its saved file" })); // last in the bar, so it follows however many buttons there are
 function drawStats() { const n = all("part").length; $("stats").textContent = `${n.toLocaleString()} part${n === 1 ? "" : "s"}${bytes === null ? "" : ` · ${fileSize(bytes)}`}`; }
 const keep = () => { const text = JSON.stringify(toFile()); bytes = new Blob([text]).size; drawStats(); try { localStorage.setItem("f3x-workspace", text); } catch { /* storage is full or blocked */ } };
 addEventListener("pagehide", keep); document.addEventListener("visibilitychange", () => document.hidden && keep());
