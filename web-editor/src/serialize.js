@@ -49,3 +49,46 @@ export function serialize(items) {
   }
   return { json: JSON.stringify({ Version: 3, Items: rows }), count: rows.length, ...out };
 }
+
+/* ---------- importing: InflateBuildData in the same module, giving the editor's own items ---------- */
+const flip = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
+const TYPE = flip(TYPES), FACE = flip(NORMAL_ID), SURF = flip(SURFACE), MESH = flip(MESH_TYPE), MAT = flip(MATERIAL);
+const SHAPE = { WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" };
+const PART_SHAPE = { 0: "Ball", 1: "Normal", 2: "Cylinder", 3: "Wedge", 4: "Corner" };
+const hex = (r, g, b) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, +v || 0)) * 255).toString(16).padStart(2, "0")).join("");
+function quaternion([a, b, c, d, e, f, g, h, i]) { // rotation numbers back to x, y, z, w
+  const t = a + e + i;
+  if (t > 0) { const s = 2 * Math.sqrt(t + 1); return [(h - f) / s, (c - g) / s, (d - b) / s, s / 4]; }
+  if (a > e && a > i) { const s = 2 * Math.sqrt(1 + a - e - i); return [s / 4, (b + d) / s, (c + g) / s, (h - f) / s]; }
+  if (e > i) { const s = 2 * Math.sqrt(1 + e - a - i); return [(b + d) / s, s / 4, (f + h) / s, (c - g) / s]; }
+  const s = 2 * Math.sqrt(1 + i - a - e); return [(c + g) / s, (f + h) / s, s / 4, (d - b) / s];
+}
+
+/** Returns { items, materials, meshes }: the build, and how many materials and meshes couldn't be brought in. */
+export function deserialize(data) {
+  if (data?.Version !== 3 || !Array.isArray(data.Items)) throw new Error("this isn't an F3X build this editor can read.");
+  const out = { items: [], materials: 0, meshes: 0 }, made = new Map();
+  const id = (n) => (n ? "i" + n : null);
+  data.Items.forEach((d, n) => {
+    const cls = TYPE[d?.[0]], base = { id: id(n + 1), name: d?.[2] || NAMES[cls], parent: id(d?.[1]) };
+    if (cls === "Model" || cls === "Folder") out.items.push({ ...base, k: "group", type: cls });
+    else if (d?.[0] <= 5) {
+      if (!MAT[d[21]]) out.materials++;
+      const surfaces = {}; ["Top", "Bottom", "Front", "Back", "Left", "Right"].forEach((f, i) => { const s = SURF[d[26 + i]]; if (s && s !== "Smooth") surfaces[f] = s; });
+      const p = { ...base, k: "part", shape: SHAPE[cls] || PART_SHAPE[d[32]] || "Normal", size: d.slice(3, 6), pos: d.slice(6, 9), rot: quaternion(d.slice(9, 18)), color: hex(...d.slice(18, 21)), material: MAT[d[21]] || "Plastic", anchored: d[22] === 1, canCollide: d[23] === 1, reflectance: d[24], transparency: d[25], surfaces, mesh: null, decals: [], lights: {}, fx: {} };
+      made.set(n + 1, p); out.items.push(p);
+    }
+  });
+  for (const d of data.Items) {
+    const p = made.get(d?.[1]), cls = TYPE[d?.[0]]; if (!p) continue;
+    if (cls === "SpecialMesh") {
+      if (d[4] && !/^https?:/i.test(d[4])) out.meshes++; // the editor can't download Roblox meshes
+      p.mesh = { type: MESH[d[3]] || "Block", meshLink: d[4], textureLink: d[5], offset: d.slice(6, 9), scale: d.slice(9, 12), tint: hex(...d.slice(12, 15)) };
+    } else if (cls === "Decal" || cls === "Texture") p.decals.push({ kind: cls, link: d[3], transparency: d[4], face: FACE[d[5]], studs: d.slice(6, 8) });
+    else if (/Light$/.test(cls)) p.lights[cls] = { brightness: d[3], color: hex(...d.slice(4, 7)), shadows: d[8] === 1, range: d[9], angle: d[10], face: FACE[d[11]] };
+    else if (cls === "Smoke") p.fx.Smoke = { color: hex(...d.slice(4, 7)), size: d[7], velocity: d[8], opacity: d[9] };
+    else if (cls === "Fire") p.fx.Fire = { color: hex(...d.slice(4, 7)), secondary: hex(...d.slice(7, 10)), heat: d[10], size: d[11] };
+    else if (cls === "Sparkles") p.fx.Sparkles = { color: hex(...d.slice(4, 7)) };
+  }
+  return out;
+}

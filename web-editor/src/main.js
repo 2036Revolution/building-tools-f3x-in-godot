@@ -3,7 +3,7 @@ import "./style.css";
 import { closeMenus, h, img, manualWindow, notify } from "./gui.js";
 import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
 import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
-import { openExport } from "./export.js";
+import { openExport, openImport } from "./export.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -39,6 +39,7 @@ $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
 };
+$("import").onclick = () => openImport({ add: (items) => { fromFile({ format: "f3x-browser-workspace", items }, { replace: false }); notify("Imported. Undo removes it."); } });
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
 function exportDialog() {
   if (!S.sel.length) return;
