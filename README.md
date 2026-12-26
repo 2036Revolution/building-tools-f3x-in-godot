@@ -22,6 +22,8 @@ The interface is drawn from the original `F3X Tool.rbxm`, so sizes, colors, text
 
 - All 14 tools: Move, Resize, Rotate, Paint, Surface, Material, Anchor, Collision, New Part, Mesh, Texture, Weld, Lighting, Decorate.
 - Original hotkeys, plus undo, redo, clone, delete, grouping and the explorer.
+- **Open** also reads Roblox model files (`.rbxm`), the format Studio saves and the Buildverse Cloud Plugin's serializer makes. Scripts are skipped, and MeshParts and unions become plain blocks.
+- Parts stay still while you build. Play runs physics on unanchored parts; Stop puts everything back as it was, including edits made while playing.
 - Works with touch: tap to select, one finger to look around, pinch to zoom, two fingers to pan, and a Multi-select button in place of Shift.
 - Material textures come from [MaximumADHD/Roblox-Materials](https://github.com/MaximumADHD/Roblox-Materials).
 - Pictures and meshes load from direct links (`.png`, `.jpg`, `.webp`; `.glb`, `.gltf`, `.obj`, `.stl`, Roblox `.mesh` up to version 5). The site hosting the file must allow other sites to load it; raw GitHub links do.
@@ -39,7 +41,13 @@ cd web-editor && npm install && npm run dev
 
 ## Serialization compatibility
 
-The editor's f3x-browser-workspace JSON is a temporary, explicitly named workspace format. It is **not** F3X Team SerializationV3 and is **not** Buildverse serialization. Those serializers must be implemented as separate formats using their actual source modules. The discontinued f3xteam.com service is not used.
+The editor's f3x-browser-workspace JSON is a temporary, explicitly named workspace format. It is **not** F3X Team SerializationV3 and is **not** Buildverse serialization.
+
+Export (Shift-P) also uploads the selection in F3X's own SerializationV3 format, ported from the rbxm to `web-editor/src/serialize.js`, to f3xteam.com or apis.valencel.com, and shows the import code. Both sites use the rbxm's `/bt/export` address. When checked on 26 December 2026, apis.valencel.com accepted exports and f3xteam.com did not respond. Welds and spawn locations are not part of that format.
+
+Import (top bar) loads a build back from its code, from apis.valencel.com unless another site is chosen. The code is read from `/bt/export/<code>`; no `bv-userid` or `bv-productid` header is needed for either direction.
+
+Neither site lets a web page call it directly, so both go through the Cloudflare Worker in `export-relay/`. It is deployed as `f3x-export-relay`, and its address is set in `web-editor/.env`.
 
 ## Build and deployment
 

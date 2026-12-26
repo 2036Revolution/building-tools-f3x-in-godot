@@ -9,6 +9,17 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="description" content="Building Tools by F3X, rebuilt for the browser.">
   <title>F3X Browser Editor</title>
+  <!-- Browsers apply this only when JavaScript is off: hide the editor and show the fallback page below. -->
+  <noscript>
+    <style>
+      #renderCanvas, #handles, #ui, #loading { display: none !important; }
+      body { background: #17191f !important; }
+      .nojs { position: fixed; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; box-sizing: border-box; font: 400 15px/1.5 Montserrat, "Helvetica Neue", Arial, sans-serif; color: #fff; }
+      .nojs main { max-width: 440px; background: #303030; border-left: 3px solid #ffb000; border-radius: 3px; padding: 20px 25px; }
+      .nojs h1 { font-size: 20px; margin: 0 0 10px; } .nojs li { margin: 6px 0; } .nojs ul { padding-left: 20px; }
+      .nojs a { display: inline-block; margin: 8px 8px 0 0; padding: 10px 14px; border-radius: 4px; background: #ffb000; color: #1c1400; font-weight: 700; text-decoration: none; } .nojs a + a { background: #5a5a5a; color: #fff; }
+    </style>
+  </noscript>
 </head>
 <body>
   <canvas id="renderCanvas" aria-label="3D building workspace"></canvas>
@@ -18,9 +29,12 @@
       <a href="../" aria-label="Back to the main page">‹</a>
       <button id="open">Open</button>
       <button id="save">Save</button>
+      <button id="import">Import</button>
+      <button id="play">▶ Play</button>
       <button id="multi" aria-pressed="false">Multi-select</button>
-      <input id="file" type="file" accept=".json,application/json" hidden>
+      <input id="file" type="file" accept=".json,.rbxm,application/json" hidden>
     </nav>
+    <div id="playing" role="status" hidden>⚠ Playing: changes made now won't be saved. Stop puts everything back.</div>
     <div id="panels"></div>
     <aside id="explorer" hidden><header>EXPLORER<button id="explorer-close" aria-label="Close explorer"></button></header><div id="explorer-list"></div></aside>
     <div id="dock"></div>
@@ -29,7 +43,18 @@
   </div>
   <div id="rect" hidden></div>
   <div id="loading">Loading Building Tools…</div>
-  <noscript>This editor needs JavaScript. Allow it for this site, then reload.</noscript>
+  <noscript>
+    <div class="nojs"><main>
+      <h1>JavaScript is off</h1>
+      <p>This page works without it, but the 3D editor can't run. Turn JavaScript on for this site and the editor will start by itself when you reload.</p>
+      <ul>
+        <li><b>iPhone or iPad:</b> Settings, then Safari, Advanced, JavaScript.</li>
+        <li><b>Chrome or Edge:</b> the site settings button beside the address, then JavaScript.</li>
+        <li><b>Using a script blocker?</b> Allow this site in it.</li>
+      </ul>
+      <a href="./">Reload</a><a href="../">Main page</a>
+    </main></div>
+  </noscript>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

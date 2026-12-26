@@ -1,8 +1,9 @@
 import "@fontsource-variable/montserrat/wght.css";
 import "./style.css";
-import { closeMenus, h, img, manualWindow, notify, richText } from "./gui.js";
+import { closeMenus, h, img, manualWindow, notify } from "./gui.js";
 import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
-import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
+import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, play, readPhysics, redo, redoStack, removeSelection, select, selParts, stop, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
+import { lossNotes, openExport, openImport, readBuild } from "./export.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -37,23 +38,35 @@ $("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Worksp
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
+  try {
+    if (/\.rbxm$/i.test(f.name)) { // a Roblox model is added to the workspace, like an import
+      const b = await readBuild(new Uint8Array(await f.arrayBuffer())).catch((e) => { throw e instanceof SyntaxError ? new Error("it isn't a Roblox model file.") : e; }), n = b.items.filter((i) => i.k === "part").length;
+      if (!n) throw new Error("it has no parts in it.");
+      fromFile({ format: "f3x-browser-workspace", items: b.items }, { replace: false }); notify([`Added ${n} part${n > 1 ? "s" : ""}.`, ...lossNotes(b)].join(" ")); return;
+    }
+    fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one.");
+  } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
+};
+$("import").onclick = () => openImport({ add: (items) => { fromFile({ format: "f3x-browser-workspace", items }, { replace: false }); notify("Imported. Undo removes it."); } });
+$("play").onclick = () => {
+  if (S.playing) { cancelDrag(); if (g?.drag) { g.drag.end(); g = null; } stop(); return; }
+  if (!physicsReady()) { notify("Physics isn't ready yet, or this browser doesn't support it.", "error"); return; }
+  play(); if (!all("part").some((p) => !p.anchored)) notify("Every part is anchored, so nothing will move. Press Stop, then unanchor parts with the Anchor tool (M).");
 };
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
 function exportDialog() {
   if (!S.sel.length) return;
-  document.querySelector(".manual")?.remove();
-  const data = toFile(S.sel), n = selParts().length, el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } }, h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() }),
-    richText(`<font face="GothamBlack" size="16">Export</font>\n${n} part${n === 1 ? "" : "s"} selected.\n`),
-    h("p", { className: "manual-note", textContent: "This file opens in this editor. It isn't the F3X export code that Roblox Studio reads, because F3X's export service has shut down." }),
-    h("div", { className: "row" }, h("button", { className: "go", textContent: "Download file", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }), h("button", { className: "go alt", textContent: "Copy", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); el.remove(); } catch { notify("Your browser didn't allow copying.", "error"); } } })));
-  document.body.append(el);
+  const data = toFile(S.sel);
+  openExport({ items: data.items, download: () => save(data, "f3x-export.json"), copy: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); return true; } catch { notify("Your browser didn't allow copying.", "error"); return false; } } });
 }
 
 /* ---------- explorer ---------- */
 const explorer = $("explorer"), opened = new Set(); let lastTree = "";
 function toggleExplorer() { explorer.hidden = !explorer.hidden; lastTree = ""; refresh(); }
 $("explorer-close").onclick = toggleExplorer; $("explorer-close").style.backgroundImage = `url(${img("2244452978")})`;
+// Column and row of each class in F3X's icon sheet (ItemRow.ClassIcons); every other part type uses the Part icon.
+const CLASS_ICONS = { Model: [3, 1], Folder: [8, 8], Seat: [6, 4], "Vehicle Seat": [6, 4], Spawn: [6, 3] };
+const classIcon = (i) => { const [x, y] = CLASS_ICONS[i.k === "part" ? i.shape : i.type] || [2, 1]; return h("i", { className: "ico", style: { backgroundImage: `url(${img("2245672825")})`, backgroundPosition: `${((x - 1) / 9) * 100}% ${((y - 1) / 9) * 100}%` } }); };
 function drawExplorer() {
   if (explorer.hidden) return;
   const sig = JSON.stringify([[...S.items.values()].map((i) => [i.id, i.name, i.parent, i.locked]), S.sel, [...opened]]); if (sig === lastTree) return; lastTree = sig;
@@ -62,7 +75,7 @@ function drawExplorer() {
   const row = (i, d) => {
     const locked = i.k === "part" ? i.locked : partsIn(i.id).length > 0 && partsIn(i.id).every((p) => p.locked), sprite = (n, cls) => h("i", { className: "sp " + cls, style: { backgroundImage: `url(${img("2244452978")})`, backgroundPosition: `${(n * 100) / 3}% 0` } });
     const name = h("span", { className: "nm", textContent: i.name, ondblclick: (e) => rename(e, i) });
-    return h("div", { className: "er" + (S.sel.includes(i.id) ? " on" : ""), style: { paddingLeft: 5 + 10 * d + "px" }, onclick: (e) => clickSelect(i.id, e.shiftKey || S.multi) }, h("i", { className: "ico " + (i.k === "part" ? "part" : i.type) }), name,
+    return h("div", { className: "er" + (S.sel.includes(i.id) ? " on" : ""), style: { paddingLeft: 5 + 10 * d + "px" }, onclick: (e) => clickSelect(i.id, e.shiftKey || S.multi) }, classIcon(i), name,
       h("button", { ariaLabel: locked ? "Unlock" : "Lock", className: locked ? "lk" : "", onclick: (e) => { e.stopPropagation(); partsIn(i.id).forEach((p) => (p.locked = !locked)); emit(); } }, sprite(locked ? 2 : 1, "")),
       i.k === "group" ? h("button", { ariaLabel: "Expand", onclick: (e) => { e.stopPropagation(); opened.has(i.id) ? opened.delete(i.id) : opened.add(i.id); lastTree = ""; drawExplorer(); } }, sprite(3, opened.has(i.id) ? "down" : "side")) : null);
   };
@@ -117,6 +130,8 @@ function outlines() {
 function refresh() {
   toolButtons.forEach((b, t) => { b.classList.toggle("on", t === tool()); b.setAttribute("aria-pressed", t === tool()); });
   for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
+  $("playing").hidden = !S.playing; document.body.classList.toggle("playing", S.playing);
+  $("play").classList.toggle("on", S.playing); $("play").textContent = S.playing ? "■ Stop" : "▶ Play"; $("play").title = S.playing ? "Stop and put everything back" : "Run physics on unanchored parts";
   $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
   tool()?.update?.(); drawExplorer(); drawHud(); outlines();
   drawStats(); clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
@@ -203,7 +218,7 @@ function selectInside() { // Shift-K: parts sitting inside the selected ones
   select(inside.map((p) => p.id));
 }
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { document.querySelector(".manual")?.remove(); closeMenus(); return; }
+  if (e.key === "Escape") { document.querySelector(".manual")?.remove(); document.querySelector(".export")?.remove(); closeMenus(); return; }
   if (typing() || e.altKey) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
@@ -227,7 +242,7 @@ engine.runRenderLoop(() => {
   readPhysics(); updateHandles();
   for (const id of S.sel) { const b = boxOf(id); if (b) moveOutline(id, b); }
   if (++tick % 6 === 0) {
-    if (selParts().some((p) => !p.anchored) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
+    if ((S.playing && selParts().some((p) => !p.anchored)) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
     if (hoverAt && !ptr.size && !dragging()) { const hit = pick(...hoverAt), id = hit?.id && !get(hit.id)?.locked ? targetOf(hit.id) : null; if (id !== hover) { hover = id; refreshHover(); } }
   }
   scene.render();
@@ -243,4 +258,4 @@ if (!restored) {
 use("Move"); resize(); $("loading").remove();
 texturesReady.then(() => sync(all("part").map((p) => p.id)));
 startPhysics().then(() => { sync(all("part").map((p) => p.id)); }).catch((e) => { console.error(e); notify("Physics isn't available in this browser. Building still works.", "error"); });
-window.f3x = { S, get, equip: use, select, fromFile, toFile, selParts, project, V, physicsReady, camera };
+window.f3x = { S, get, equip: use, select, fromFile, toFile, selParts, play, stop, project, V, physicsReady, camera };
