@@ -21,6 +21,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Download original F3X interface icons
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/f3x/icons
+          for id in 141741408 141741327 141896298 141741337 142073926 2326621485 141741366 141794324 141807775 141741444 141803491 141809090 141741323 141809596 141741393 141806786 141805275 141741418 141741341 141741412 2326685066 141911973; do
+            curl -fsSL "https://raw.githubusercontent.com/2036Revolution/roblox-asset-storage/main/decals/${id}.png" -o "assets/f3x/icons/${id}.png"
+            test -s "assets/f3x/icons/${id}.png"
+          done
+
       - name: Install Godot 4.8
         shell: bash
         run: |
