@@ -129,7 +129,7 @@ export const ground = CreateBox("Baseplate", { width: 256, height: 2, depth: 256
     c.strokeStyle = "#7f858a"; c.lineWidth = 2; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(i * 64, 0); c.lineTo(i * 64, w); c.moveTo(0, i * 64); c.lineTo(w, i * 64); c.stroke(); }
     c.strokeStyle = "#5d6266"; c.lineWidth = 5; c.strokeRect(0, 0, w, w);
   });
-  t.uScale = t.vScale = 64; t.anisotropicFilteringLevel = 8;
+  t.uScale = t.vScale = 1; t.anisotropicFilteringLevel = 8;
   m.diffuseTexture = t; m.specularColor = Color3.Black(); ground.material = m;
 }
 
@@ -287,12 +287,13 @@ export function removePart(id) {
 }
 export function syncPart(p) {
   removePart(p.id);
-  const e = { free: [], id: p.id }, mat = p.baseplate ? null : useMaterial(p), special = p.mesh && p.mesh.type !== "File";
+  const keepBaseplateGrid = p.baseplate && p.material === "Smooth Plastic" && p.color === "#8a9096";
+  const e = { free: [], id: p.id }, mat = keepBaseplateGrid ? null : useMaterial(p), special = p.mesh && p.mesh.type !== "File";
   let d = special ? shapeData({ Block: "Block" }[p.mesh.type] || p.mesh.type, p.size.map((v, i) => Math.max(0.01, v * p.mesh.scale[i]))) : shapeData(p.shape, p.size);
   if (special) d.transform(Matrix.Translation(...p.mesh.offset));
   if (mat) e.free.push(mat.free);
   const m = e.mesh = new Mesh(p.name, scene);
-  studUV(d, mat?.tile || 4).applyToMesh(m); m.material = p.baseplate ? ground.material : mat.m; m.metadata = { id: p.id }; m.receiveShadows = true;
+  studUV(d, mat?.tile || 4).applyToMesh(m); m.material = keepBaseplateGrid ? ground.material : mat.m; m.metadata = { id: p.id }; m.receiveShadows = true;
   m.rotationQuaternion = Quaternion.Identity(); live.set(p.id, e); placePart(p);
   if (p.transparency >= 1) m.visibility = 0;
   const cast = p.transparency < 0.6 && !["Glass", "Forcefield", "Neon"].includes(p.material);
