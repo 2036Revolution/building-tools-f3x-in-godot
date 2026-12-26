@@ -253,6 +253,7 @@ window.addEventListener("orientationchange",()=>setTimeout(()=>engine.resize(),2
   try{
     const havok=await HavokPhysics();
     scene.enablePhysics(new Vector3(0,-9.81,0),new HavokPlugin(true,havok));
+    new PhysicsAggregate(ground,PhysicsShapeType.BOX,{mass:0,friction:0.9},scene);
     physicsReady=true;
     for(const mesh of parts)setPhysics(mesh);
     say("Ready · Havok physics enabled");
