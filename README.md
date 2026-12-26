@@ -46,3 +46,12 @@ The editor's f3x-browser-workspace JSON is a temporary, explicitly named workspa
 GitHub Actions builds the Babylon.js app from web-editor/, includes the RBXM preview under /rbx-preview/, and deploys the static landing page and editor to GitHub Pages.
 
 Dependencies are pinned in web-editor/package.json; the published editor bundles its dependencies locally instead of loading Babylon or Havok from a third-party CDN.
+
+
+## Environment and Baseplate
+
+- Environment settings include adjustable daytime, an optional day/night cycle and cycle speed.
+- The six-sided skybox accepts independent Right, Left, Top, Bottom, Front and Back images via direct URL or local PNG/JPG/WebP upload. Reset restores the generated default sky.
+- The Baseplate is a regular workspace part in Explorer, locked by default. Unlock it in Explorer to select and edit it. Its neutral grid is original project artwork, not a Roblox texture or logo.
+- Environment preferences are stored separately from workspace data. Uploaded sky images are stored as browser data URLs and may exceed local-storage limits if very large; use reasonably sized images.
+- CI can verify syntax and bundling, but actual sky-face orientation, lighting, and mobile layout still require visual browser testing.
