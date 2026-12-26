@@ -758,7 +758,7 @@ func _part_from_data(d:Dictionary)->Node3D:
   m.albedo_color=Color(str(md.get("color",d.get("color","#d8e1e8"))))
   m.metallic=float(md.get("metallic",0.0))
   m.roughness=float(md.get("roughness",.7))
-  m.transparency=int(md.get("transparency",0)) as BaseMaterial3D.Transparency
+  m.transparency=int(md.get("transparency",0))
   m.emission_enabled=bool(md.get("emission_enabled",false))
   m.emission=Color(str(md.get("emission","#000000")))
   if md.has("texture_png"):
