@@ -5,6 +5,8 @@ extends Node3D
 const TOOLS = [["Move","Z","✥","141741366"],["Resize","X","↗","141794324"],["Rotate","C","⟳","141807775"],["Paint","V","◉","141741444"],["Surface","B","▧","141803491"],["Material","N","◈","141809090"],["Anchor","M","⚑","141741323"],["Collision","K","▣","141809596"],["New Part","J","＋","141741393"],["Mesh","H","◇","141806786"],["Texture","G","▦","141805275"],["Weld","F","⌁","141741418"],["Lighting","U","☼","141741341"],["Decorate","P","✿","141741412"]]
 const COLORS = ["#d8e1e8","#e85d5d","#4c9be8","#59b879","#f1c75b","#9b78d0","#f29b38","#343a40","#ffffff","#111111"]
 const MATERIALS = ["Standard","Metallic","Rough","Glass","Emissive"]
+const SURFACE_FACES = ["Top","Bottom","Front","Back","Left","Right"]
+const SURFACE_TYPES = ["Smooth","Studs","Inlet","Universal","Weld","Glue","Hinge","Motor","SteppingMotor"]
 const TOOL_COLORS = {"Move":"#ffb000","Resize":"#04afec","Rotate":"#4b974b","Paint":"#ff0000","Surface":"#6b327c","Material":"#6b327c","Mesh":"#6b327c","Texture":"#6b327c"}
 var camera: Camera3D
 var ui_layer: CanvasLayer
@@ -27,6 +29,10 @@ var status: Label
 var axis := "Y"
 var amount := 1.0
 var color := Color("#d8e1e8")
+var surface_face := "Top"
+var surface_type := "Smooth"
+var surface_face_picker: OptionButton
+var surface_type_picker: OptionButton
 var undo_stack: Array[Dictionary] = []
 var redo_stack: Array[Dictionary] = []
 var restoring := false
@@ -301,8 +307,22 @@ func _tool_window(n:String):
   "Material":
    for m in MATERIALS: _button(col,m,_material.bind(m))
   "Surface":
-   _button(col,"Smooth surface",_surface.bind(true))
-   _button(col,"Flat surface",_surface.bind(false))
+   var face_label=Label.new()
+   face_label.text="Face"
+   col.add_child(face_label)
+   surface_face_picker=OptionButton.new()
+   for face in SURFACE_FACES: surface_face_picker.add_item(face)
+   surface_face_picker.item_selected.connect(func(index): surface_face=SURFACE_FACES[index])
+   col.add_child(surface_face_picker)
+   var type_label=Label.new()
+   type_label.text="Surface type"
+   col.add_child(type_label)
+   surface_type_picker=OptionButton.new()
+   for kind in SURFACE_TYPES: surface_type_picker.add_item(kind)
+   surface_type_picker.item_selected.connect(func(index): surface_type=SURFACE_TYPES[index])
+   col.add_child(surface_type_picker)
+   _button(col,"Apply to selected face",_apply_surface_type)
+   _button(col,"Apply to all six faces",_apply_surface_all_faces)
   "Mesh":
    for m in ["Box","Sphere","Cylinder","Capsule","Torus"]: _button(col,m,_mesh.bind(m))
   "Texture": _button(col,"Choose image texture",_choose_texture)
@@ -311,7 +331,7 @@ func _tool_window(n:String):
   "Decorate": _button(col,"Add sparkle particles",_particles)
 
 func _description(n:String)->String:
- var d={"Move":"Move selected objects along an axis.","Resize":"Change selected object dimensions.","Rotate":"Rotate selected objects.","Paint":"Apply a color to selected objects.","Surface":"Choose surface shading.","Material":"Set material appearance.","Anchor":"Toggle anchoring.","Collision":"Toggle collision.","New Part":"Create a primitive part.","Mesh":"Change the selected mesh.","Texture":"Texture controls.","Weld":"Connect two selected parts.","Lighting":"Add lighting to selected parts.","Decorate":"Add decorative effects."}
+ var d={"Move":"Move selected objects along an axis.","Resize":"Change selected object dimensions.","Rotate":"Rotate selected objects.","Paint":"Apply a color to selected objects.","Surface":"Set a Roblox-style surface type independently on each face.","Material":"Set material appearance.","Anchor":"Toggle anchoring.","Collision":"Toggle collision.","New Part":"Create a primitive part.","Mesh":"Change the selected mesh.","Texture":"Texture controls.","Weld":"Connect two selected parts.","Lighting":"Add lighting to selected parts.","Decorate":"Add decorative effects."}
  return d.get(n,"F3X tool")
 
 func _button(parent:VBoxContainer,t:String,fn:Callable):
@@ -359,6 +379,7 @@ func _new_part(shape_name:String="Block"):
  p.set_meta("shape",shape_name)
  p.set_meta("anchored",true)
  p.set_meta("collision",true)
+ p.set_meta("surface_types",_default_surface_types())
  p.position=_snap(pivot+Vector3.UP*.5)
  add_child(p)
  parts.append(p)
@@ -513,6 +534,7 @@ func _transform(kind:String):
    if cs and cs.shape is BoxShape3D:
     var size=(cs.shape as BoxShape3D).size+a*amount
     (cs.shape as BoxShape3D).size=size.max(Vector3(.1,.1,.1))
+  _rebuild_surface_visuals(target)
  _save_history()
  _inspector_contents()
  _status(kind+" applied")
@@ -577,16 +599,150 @@ func _mesh(kind:String):
    "Torus": mesh.mesh=TorusMesh.new()
    _: mesh.mesh=BoxMesh.new()
   target.set_meta("shape",kind)
+  _rebuild_surface_visuals(target)
  _save_history()
 
-func _surface(smooth:bool):
- for target in _targets():
-  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
-  if mesh:
-   var material=mesh.material_override as StandardMaterial3D
-   if material:
-    material.roughness=0.35 if smooth else 1.0
+func _default_surface_types()->Dictionary:
+ var result={}
+ for face in SURFACE_FACES: result[face]="Smooth"
+ return result
+
+func _apply_surface_type():
+ var targets=_targets()
+ if targets.is_empty():
+  _status("Select at least one part first")
+  return
+ for target in targets:
+  var settings=target.get_meta("surface_types",_default_surface_types()).duplicate(true)
+  settings[surface_face]=surface_type
+  target.set_meta("surface_types",settings)
+  _rebuild_surface_visuals(target)
  _save_history()
+ _status(surface_type+" applied to "+surface_face)
+
+func _apply_surface_all_faces():
+ var targets=_targets()
+ if targets.is_empty():
+  _status("Select at least one part first")
+  return
+ for target in targets:
+  var settings=_default_surface_types()
+  for face in SURFACE_FACES: settings[face]=surface_type
+  target.set_meta("surface_types",settings)
+  _rebuild_surface_visuals(target)
+ _save_history()
+ _status(surface_type+" applied to all six faces")
+
+func _surface_dimensions(mesh:Mesh)->Vector3:
+ if mesh is BoxMesh: return (mesh as BoxMesh).size
+ if mesh is PrismMesh: return (mesh as PrismMesh).size
+ if mesh is SphereMesh:
+  var sm=mesh as SphereMesh
+  return Vector3(sm.radius*2.0,sm.height,sm.radius*2.0)
+ if mesh is CylinderMesh:
+  var cm=mesh as CylinderMesh
+  return Vector3(max(cm.top_radius,cm.bottom_radius)*2.0,cm.height,max(cm.top_radius,cm.bottom_radius)*2.0)
+ if mesh is CapsuleMesh:
+  var cm=mesh as CapsuleMesh
+  return Vector3(cm.radius*2.0,cm.height,cm.radius*2.0)
+ return Vector3.ONE
+
+func _surface_face_frame(face:String,size:Vector3)->Dictionary:
+ match face:
+  "Top": return {"normal":Vector3.UP,"u":Vector3.RIGHT,"v":Vector3.BACK,"half":size.y*.5,"uw":size.x,"vh":size.z}
+  "Bottom": return {"normal":Vector3.DOWN,"u":Vector3.RIGHT,"v":Vector3.FORWARD,"half":size.y*.5,"uw":size.x,"vh":size.z}
+  "Front": return {"normal":Vector3.FORWARD,"u":Vector3.RIGHT,"v":Vector3.UP,"half":size.z*.5,"uw":size.x,"vh":size.y}
+  "Back": return {"normal":Vector3.BACK,"u":Vector3.LEFT,"v":Vector3.UP,"half":size.z*.5,"uw":size.x,"vh":size.y}
+  "Left": return {"normal":Vector3.LEFT,"u":Vector3.FORWARD,"v":Vector3.UP,"half":size.x*.5,"uw":size.z,"vh":size.y}
+  _: return {"normal":Vector3.RIGHT,"u":Vector3.BACK,"v":Vector3.UP,"half":size.x*.5,"uw":size.z,"vh":size.y}
+
+func _surface_marker(parent:Node3D,mesh_resource:Mesh,pos:Vector3,normal:Vector3,material:Material):
+ var marker=MeshInstance3D.new()
+ marker.mesh=mesh_resource
+ marker.position=pos
+ marker.quaternion=Quaternion(Vector3.UP,normal)
+ marker.material_override=material
+ marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ parent.add_child(marker)
+
+func _rebuild_surface_visuals(target:Node3D):
+ if not is_instance_valid(target): return
+ for child in target.get_children():
+  if child.name.begins_with("F3XSurface_"): child.queue_free()
+ var geometry=target.get_node_or_null("Geometry") as MeshInstance3D
+ if geometry==null or geometry.mesh==null: return
+ var size=_surface_dimensions(geometry.mesh)
+ var settings=target.get_meta("surface_types",_default_surface_types())
+ for face in SURFACE_FACES:
+  var kind=str(settings.get(face,"Smooth"))
+  if kind=="Smooth" or not SURFACE_TYPES.has(kind): continue
+  var frame=_surface_face_frame(face,size)
+  var normal:Vector3=frame.normal
+  var u:Vector3=frame.u
+  var v:Vector3=frame.v
+  var half:float=frame.half
+  var uw:float=max(.2,float(frame.uw))
+  var vh:float=max(.2,float(frame.vh))
+  var root=Node3D.new()
+  root.name="F3XSurface_"+face
+  target.add_child(root)
+  var dark=StandardMaterial3D.new()
+  dark.albedo_color=Color("#53616d")
+  dark.roughness=.82
+  var light=StandardMaterial3D.new()
+  light.albedo_color=Color("#c5d0d8")
+  light.roughness=.68
+  var base=normal*half
+  var offset=.035
+  if kind=="Glue":
+   var patch=BoxMesh.new()
+   patch.size=Vector3(uw*.82,.018,vh*.82)
+   _surface_marker(root,patch,base+normal*.012,normal,light)
+  elif kind=="Studs" or kind=="Universal":
+   var nx=clampi(int(floor(uw/.42)),1,7)
+   var ny=clampi(int(floor(vh/.42)),1,7)
+   for ix in range(nx):
+    for iy in range(ny):
+     var x=(float(ix)+.5)/float(nx)-.5
+     var y=(float(iy)+.5)/float(ny)-.5
+     var stud=CylinderMesh.new()
+     stud.top_radius=.105
+     stud.bottom_radius=.105
+     stud.height=.075
+     _surface_marker(root,stud,base+u*x*uw*.82+v*y*vh*.82+normal*offset,normal,light)
+  if kind=="Inlet" or kind=="Universal":
+   var nx=clampi(int(floor(uw/.55)),1,5)
+   var ny=clampi(int(floor(vh/.55)),1,5)
+   for ix in range(nx):
+    for iy in range(ny):
+     var x=(float(ix)+.5)/float(nx)-.5
+     var y=(float(iy)+.5)/float(ny)-.5
+     var inset=CylinderMesh.new()
+     inset.top_radius=.115
+     inset.bottom_radius=.115
+     inset.height=.025
+     _surface_marker(root,inset,base+u*x*uw*.78+v*y*vh*.78+normal*.012,normal,dark)
+  elif kind=="Weld" or kind=="Hinge" or kind=="Motor" or kind=="SteppingMotor":
+   var core=CylinderMesh.new()
+   core.top_radius=.13 if kind=="Weld" else .16
+   core.bottom_radius=core.top_radius
+   core.height=.09
+   _surface_marker(root,core,base+normal*.055,normal,light)
+   if kind!="Weld":
+    var bar=BoxMesh.new()
+    bar.size=Vector3(.48,.055,.09)
+    _surface_marker(root,bar,base+normal*.12+u*.22,normal,light)
+    if kind=="Motor" or kind=="SteppingMotor":
+     var cap=CylinderMesh.new()
+     cap.top_radius=.07
+     cap.bottom_radius=.07
+     cap.height=.13
+     _surface_marker(root,cap,base+normal*.13+u*.22,normal,dark)
+     if kind=="SteppingMotor":
+      var step=BoxMesh.new()
+      step.size=Vector3(.16,.035,.16)
+      _surface_marker(root,step,base+normal*.22+u*.22,normal,light)
+
 
 func _choose_texture():
  var dialog=FileDialog.new()
@@ -743,6 +899,7 @@ func _part_data(p:Node3D)->Dictionary:
   "anchored":bool(p.get_meta("anchored",true)),
   "collision":bool(p.get_meta("collision",true)),
   "group":parent_name,
+  "surface_types":p.get_meta("surface_types",_default_surface_types()),
   "point_light":p.get_node_or_null("F3XPointLight")!=null,
   "particles":p.get_node_or_null("F3XDecorativeParticles")!=null
 }
@@ -811,6 +968,9 @@ func _part_from_data(d:Dictionary)->Node3D:
  p.set_meta("anchored",bool(d.get("anchored",true)))
  p.freeze=bool(d.get("anchored",true))
  p.set_meta("collision",bool(d.get("collision",true)))
+ var saved_surfaces=d.get("surface_types",{})
+ p.set_meta("surface_types",saved_surfaces if saved_surfaces is Dictionary else _default_surface_types())
+ _rebuild_surface_visuals(p)
  if bool(d.get("point_light",false)):
   var light=OmniLight3D.new()
   light.name="F3XPointLight"
