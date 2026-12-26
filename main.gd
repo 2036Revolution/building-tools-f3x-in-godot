@@ -7,7 +7,7 @@ const LOOK_SENSITIVITY := 0.0025
 
 var camera: Camera3D
 var selected: RigidBody3D
-var tool := "Select"
+var tool := "Move"
 var parts: Array[RigidBody3D] = []
 var palette_index := 0
 var colors := [Color("#d8e1e8"), Color("#e85d5d"), Color("#4c9be8"), Color("#59b879"), Color("#f1c75b"), Color("#9b78d0")]
@@ -84,79 +84,126 @@ func _build_world() -> void:
 func _build_ui() -> void:
 	var ui := CanvasLayer.new()
 	add_child(ui)
-	var top := PanelContainer.new()
-	top.anchor_right = 1.0
-	top.offset_bottom = 64
-	top.add_theme_stylebox_override("panel", _panel_style(Color("#171d29ee"), 0))
-	ui.add_child(top)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 7)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_child(row)
-	var brand := Label.new()
-	brand.text = "  F3X  "
-	brand.add_theme_font_size_override("font_size", 22)
-	brand.add_theme_color_override("font_color", Color("#f2f5fa"))
-	row.add_child(brand)
-	for name in ["Select", "Move", "Resize", "Rotate", "Paint", "Delete", "Clone"]:
-		_add_tool(row, name)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_add_action(row, "−", _resize_selected.bind(0.8))
-	_add_action(row, "+", _resize_selected.bind(1.25))
-	_add_action(row, "↶", _rotate_selected.bind(-15.0))
-	_add_action(row, "↷", _rotate_selected.bind(15.0))
-	_add_action(row, "Clear", _clear_parts)
+
+	# F3X source: right-aligned dock, two columns, 35x35 tool buttons.
+	var dock := PanelContainer.new()
+	dock.anchor_left = 1.0
+	dock.anchor_right = 1.0
+	dock.anchor_top = 0.6
+	dock.anchor_bottom = 0.6
+	dock.offset_left = -91
+	dock.offset_right = -10
+	dock.offset_top = -142
+	dock.offset_bottom = 142
+	dock.add_theme_stylebox_override("panel", _panel_style(Color(0, 0, 0, 0.72), 3))
+	ui.add_child(dock)
+	var dock_column := VBoxContainer.new()
+	dock_column.add_theme_constant_override("separation", 1)
+	dock.add_child(dock_column)
+	var tool_grid := GridContainer.new()
+	tool_grid.columns = 2
+	tool_grid.add_theme_constant_override("h_separation", 0)
+	tool_grid.add_theme_constant_override("v_separation", 0)
+	dock_column.add_child(tool_grid)
+
+	# Order and shortcuts copied from the original Core tool registration.
+	var tool_specs := [["Move", "Z"], ["Resize", "X"], ["Rotate", "C"], ["Paint", "V"], ["Surface", "B"], ["Material", "N"], ["Anchor", "M"], ["Collision", "K"], ["New Part", "J"], ["Mesh", "H"], ["Texture", "G"], ["Weld", "F"], ["Lighting", "U"], ["Decorate", "P"]]
+	for spec in tool_specs:
+		_add_f3x_tool_button(tool_grid, spec[0], spec[1])
+
+	var selection_row := HBoxContainer.new()
+	selection_row.add_theme_constant_override("separation", 1)
+	dock_column.add_child(selection_row)
+	_add_dock_action(selection_row, "↶", "Undo · Shift-Z", func(): _set_status("Undo history is not ported yet."))
+	_add_dock_action(selection_row, "↷", "Redo · Shift-Y", func(): _set_status("Redo history is not ported yet."))
+	_add_dock_action(selection_row, "×", "Delete · Shift-X", _delete_selected)
+	_add_dock_action(selection_row, "⇧", "Export · Shift-P", func(): _set_status("Export is waiting for the original serialization modules."))
+	_add_dock_action(selection_row, "+", "Clone · Shift-C", _clone_selected)
+	_add_dock_action(selection_row, "▤", "Explorer · Shift-H", _toggle_explorer)
+
+	var about := Button.new()
+	about.text = "Building Tools by F3X  ·  ?"
+	about.tooltip_text = "Open the original F3X help summary"
+	about.custom_minimum_size = Vector2(70, 32)
+	about.pressed.connect(_show_manual)
+	dock_column.add_child(about)
 
 	var info := PanelContainer.new()
-	info.anchor_top = 1
-	info.anchor_bottom = 1
-	info.offset_left = 12
-	info.offset_top = -78
-	info.offset_right = 500
-	info.offset_bottom = -12
-	info.add_theme_stylebox_override("panel", _panel_style(Color("#171d29e8"), 10))
+	info.anchor_left = 0.0
+	info.anchor_top = 1.0
+	info.anchor_bottom = 1.0
+	info.offset_left = 10
+	info.offset_top = -52
+	info.offset_right = 430
+	info.offset_bottom = -10
+	info.add_theme_stylebox_override("panel", _panel_style(Color(0, 0, 0, 0.72), 3))
 	ui.add_child(info)
-	var info_col := VBoxContainer.new()
-	info.add_child(info_col)
 	status_label = Label.new()
-	status_label.add_theme_color_override("font_color", Color("#f2f5fa"))
-	info_col.add_child(status_label)
-	var help := Label.new()
-	help.text = "WASD move · Q/E down/up · Right-click + mouse look · Scroll zoom"
-	help.add_theme_font_size_override("font_size", 12)
-	help.add_theme_color_override("font_color", Color("#bac6d6"))
-	info_col.add_child(help)
-
-	var right := PanelContainer.new()
-	right.anchor_left = 1
-	right.anchor_right = 1
-	right.anchor_top = 1
-	right.anchor_bottom = 1
-	right.offset_left = -205
-	right.offset_top = -116
-	right.offset_right = -12
-	right.offset_bottom = -12
-	right.add_theme_stylebox_override("panel", _panel_style(Color("#171d29e8"), 10))
-	ui.add_child(right)
-	var right_col := VBoxContainer.new()
-	right.add_child(right_col)
-	var title := Label.new()
-	title.text = "BUILDVERSE"
-	title.add_theme_font_size_override("font_size", 13)
-	title.add_theme_color_override("font_color", Color("#a8c7ff"))
-	right_col.add_child(title)
-	var plugin := CheckButton.new()
-	plugin.text = "Buildverse Plugin Version"
-	plugin.button_pressed = true
-	plugin.toggled.connect(func(on: bool): _set_status("Buildverse Plugin Version " + ("enabled" if on else "disabled") + " · plugin connection is not implemented yet."))
-	right_col.add_child(plugin)
-	var add := Button.new()
-	add.text = "＋  Create Part"
-	add.pressed.connect(_create_part_in_front)
-	right_col.add_child(add)
+	status_label.add_theme_color_override("font_color", Color("#f2f2f2"))
+	info.add_child(status_label)
 	_update_tool_buttons()
+
+func _add_f3x_tool_button(parent: GridContainer, name: String, hotkey: String) -> void:
+	var button := Button.new()
+	button.text = name.substr(0, 2).to_upper()
+	button.tooltip_text = name + " Tool · " + hotkey
+	button.custom_minimum_size = Vector2(35, 35)
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(_set_tool.bind(name))
+	parent.add_child(button)
+	tool_buttons[name] = button
+
+func _add_dock_action(parent: HBoxContainer, glyph: String, tooltip: String, callback: Callable) -> void:
+	var button := Button.new()
+	button.text = glyph
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(26, 32)
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(callback)
+	parent.add_child(button)
+
+func _toggle_explorer() -> void:
+	var existing := get_node_or_null("ExplorerPanel")
+	if existing:
+		existing.queue_free()
+		return
+	var panel := PanelContainer.new()
+	panel.name = "ExplorerPanel"
+	panel.position = Vector2(16, 90)
+	panel.custom_minimum_size = Vector2(230, 260)
+	panel.add_theme_stylebox_override("panel", _panel_style(Color("#20242b"), 3))
+	add_child(panel)
+	var column := VBoxContainer.new()
+	panel.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var title := Label.new()
+	title.text = "Explorer"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close := Button.new()
+	close.text = "×"
+	close.pressed.connect(panel.queue_free)
+	header.add_child(close)
+	var list := ItemList.new()
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for part in parts:
+		if is_instance_valid(part):
+			list.add_item(part.name)
+	column.add_child(list)
+	list.item_selected.connect(func(index: int):
+		if index >= 0 and index < parts.size() and is_instance_valid(parts[index]):
+			selected = parts[index]
+			_set_status("Selected " + selected.name)
+	)
+
+func _show_manual() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Building Tools by F3X"
+	dialog.dialog_text = "Shift-click: multi-select. Shift-K: select descendants. Shift-R: clear selection.\nShift-G: group as model. Shift-F: group as folder. Shift-U: ungroup.\nShift-Z: undo. Shift-Y: redo. Shift-X: delete. Shift-P: export. Shift-C: clone. Shift-H: Explorer."
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(480, 260))
 
 func _panel_style(color: Color, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -243,6 +290,8 @@ func _handle_click(screen_pos: Vector2) -> void:
 			"Delete": _delete_selected()
 			"Clone": _clone_selected()
 			"Paint": _paint_selected()
+			"Anchor": _toggle_anchor_selected()
+			"Collision": _toggle_collision_selected()
 			"Move":
 				move_target = selected
 				_set_status("Move: click the destination on the baseplate.")
@@ -344,3 +393,18 @@ func _clear_parts() -> void:
 	parts.clear()
 	selected = null
 	_set_status("Workspace cleared.")
+
+func _toggle_anchor_selected() -> void:
+	if not is_instance_valid(selected):
+		_set_status("Select a part first.")
+		return
+	selected.freeze = not selected.freeze
+	_set_status("Part " + ("anchored." if selected.freeze else "unanchored."))
+
+func _toggle_collision_selected() -> void:
+	if not is_instance_valid(selected):
+		_set_status("Select a part first.")
+		return
+	var shape: CollisionShape3D = selected.get_child(1)
+	shape.disabled = not shape.disabled
+	_set_status("Part collision " + ("off." if shape.disabled else "on."))
