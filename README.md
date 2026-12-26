@@ -11,23 +11,30 @@ The primary editor is a browser-native 3D workspace built with Babylon.js and Ha
 
 No local install is required. The editor uses ordinary browser JavaScript and WebGL2; Havok runs through WebAssembly. Havok requires WebAssembly SIMD, which is supported on iOS 16.4 and later. If physics initialization fails, the page reports that status rather than hiding the failure.
 
-## Browser editor prototype
+## Browser editor
 
-Current first-stage features:
-- Touch-friendly orbit camera, pinch zoom and pan gestures.
-- Create block, sphere and cylinder parts.
-- Select parts and use Move, Resize and Rotate gizmos.
-- Edit name, position, size, color and material.
-- Toggle Anchored and CanCollide.
-- Dynamic rigid-body physics with gravity and collisions through Havok.
-- Two-part Weld tool using a locked physics constraint.
-- Local JSON workspace import/export, undo and redo.
+The interface is drawn from the original `F3X Tool.rbxm`, so sizes, colors, text and icons are F3X's own. The dock, dropdowns, color picker, handles and explorer follow the original Lua UI code.
 
-This is an early browser-editor foundation, not yet a complete reproduction of the original F3X interface. Tool behavior, selection parity, snapping, grouping, full material/texture support, mesh/union support, and the remaining original F3X tools still need implementation and testing on real devices.
+- All 14 tools: Move, Resize, Rotate, Paint, Surface, Material, Anchor, Collision, New Part, Mesh, Texture, Weld, Lighting, Decorate.
+- Original hotkeys, plus undo, redo, clone, delete, grouping and the explorer.
+- Works with touch: tap to select, one finger to look around, pinch to zoom, two fingers to pan, and a Multi-select button in place of Shift.
+- Material textures come from [MaximumADHD/Roblox-Materials](https://github.com/MaximumADHD/Roblox-Materials).
+- Pictures and meshes load from direct links (`.png`, `.jpg`, `.webp`; `.glb`, `.gltf`, `.obj`, `.stl`, Roblox `.mesh` up to version 5). The site hosting the file must allow other sites to load it; raw GitHub links do.
+- The build is kept in the browser between visits, and Save/Open use workspace files.
+
+Not implemented yet: snap points (R), alignment while dragging (T), and Roblox-only features such as unions.
+
+### Working on it
+
+```
+python tools/extract_f3x_ui.py "F3X Tool.rbxm" web-editor/src/f3x-ui.json   # only when the rbxm changes (needs lz4, zstandard)
+python tools/fetch_editor_assets.py                                          # images and textures, not committed (needs pillow)
+cd web-editor && npm install && npm run dev
+```
 
 ## Serialization compatibility
 
-The prototype's f3x-browser-workspace JSON is a temporary, explicitly named workspace format. It is **not** F3X Team SerializationV3 and is **not** Buildverse serialization. Those serializers must be implemented as separate formats using their actual source modules. The discontinued f3xteam.com service is not used.
+The editor's f3x-browser-workspace JSON is a temporary, explicitly named workspace format. It is **not** F3X Team SerializationV3 and is **not** Buildverse serialization. Those serializers must be implemented as separate formats using their actual source modules. The discontinued f3xteam.com service is not used.
 
 ## Build and deployment
 

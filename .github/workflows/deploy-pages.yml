@@ -76,6 +76,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Download F3X interface images and Roblox material textures
+        run: |
+          pip install --break-system-packages pillow
+          python3 tools/fetch_editor_assets.py
+
       - name: Build Babylon.js browser editor
         working-directory: web-editor
         shell: bash
@@ -84,6 +89,7 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
           test -s dist/index.html
+          test -s dist/materials/index.json
           mkdir -p ../build/editor
           cp -R dist/. ../build/editor/
 

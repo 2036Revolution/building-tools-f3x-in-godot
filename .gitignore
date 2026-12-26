@@ -1,0 +1,5 @@
+node_modules/
+web-editor/dist/
+web-editor/public/f3x/
+web-editor/public/materials/
+__pycache__/
