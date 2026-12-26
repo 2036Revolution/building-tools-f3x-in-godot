@@ -677,41 +677,135 @@ func _clone():
 
 func _part_data(p:Node3D)->Dictionary:
  var mesh=p.get_node_or_null("Geometry") as MeshInstance3D
- var c=Color("#d8e1e8")
- if mesh and mesh.material_override is StandardMaterial3D: c=(mesh.material_override as StandardMaterial3D).albedo_color
  var shape=str(p.get_meta("shape","Block"))
- if mesh and mesh.mesh is SphereMesh: shape="Sphere"
- elif mesh and mesh.mesh is CylinderMesh: shape="Cylinder"
- return {"name":p.name,"position":[p.position.x,p.position.y,p.position.z],"rotation":[p.rotation.x,p.rotation.y,p.rotation.z],"scale":[p.scale.x,p.scale.y,p.scale.z],"shape":shape,"color":c.to_html(true),"anchored":bool(p.get_meta("anchored",true)),"collision":bool(p.get_meta("collision",true))}
+ var size=Vector3.ONE
+ var material_data={}
+ if mesh:
+  if mesh.mesh is BoxMesh: size=(mesh.mesh as BoxMesh).size
+  elif mesh.mesh is PrismMesh: size=(mesh.mesh as PrismMesh).size
+  elif mesh.mesh is SphereMesh:
+   var sm=mesh.mesh as SphereMesh
+   size=Vector3(sm.radius*2.0,sm.height,sm.radius*2.0)
+   shape="Sphere"
+  elif mesh.mesh is CylinderMesh:
+   var cm=mesh.mesh as CylinderMesh
+   size=Vector3(cm.top_radius*2.0,cm.height,cm.bottom_radius*2.0)
+   shape="Cylinder"
+  elif mesh.mesh is CapsuleMesh:
+   var cm=mesh.mesh as CapsuleMesh
+   size=Vector3(cm.radius*2.0,cm.height,cm.radius*2.0)
+   shape="Capsule"
+  if mesh.material_override is StandardMaterial3D:
+   var m=mesh.material_override as StandardMaterial3D
+   material_data={"color":m.albedo_color.to_html(true),"metallic":m.metallic,"roughness":m.roughness,"transparency":int(m.transparency),"emission_enabled":m.emission_enabled,"emission":m.emission.to_html(true)}
+   if m.albedo_texture:
+    var image=m.albedo_texture.get_image()
+    if image and not image.is_empty():
+     material_data["texture_png"]=Marshalls.raw_to_base64(image.save_png_to_buffer())
+ var parent_name=""
+ if p.get_parent()!=self: parent_name=p.get_parent().name
+ return {
+  "name":p.name,
+  "position":[p.position.x,p.position.y,p.position.z],
+  "rotation":[p.rotation.x,p.rotation.y,p.rotation.z],
+  "scale":[p.scale.x,p.scale.y,p.scale.z],
+  "shape":shape,
+  "mesh_size":[size.x,size.y,size.z],
+  "material":material_data,
+  "color":material_data.get("color","#d8e1e8"),
+  "anchored":bool(p.get_meta("anchored",true)),
+  "collision":bool(p.get_meta("collision",true)),
+  "group":parent_name,
+  "point_light":p.get_node_or_null("F3XPointLight")!=null,
+  "particles":p.get_node_or_null("F3XDecorativeParticles")!=null
+}
 
 func _part_from_data(d:Dictionary)->Node3D:
  var p=RigidBody3D.new()
  p.name=str(d.get("name","Part"))
  var mesh=MeshInstance3D.new()
  mesh.name="Geometry"
- match str(d.get("shape","Block")):
-  "Sphere": mesh.mesh=SphereMesh.new()
-  "Cylinder": mesh.mesh=CylinderMesh.new()
-  "Wedge": mesh.mesh=PrismMesh.new()
-  _: mesh.mesh=BoxMesh.new()
+ var shape_name=str(d.get("shape","Block"))
+ var size=_vec(d.get("mesh_size",[1,1,1]))
+ match shape_name:
+  "Sphere":
+   var sm=SphereMesh.new()
+   sm.radius=max(.05,size.x*.5)
+   sm.height=max(.1,size.y)
+   mesh.mesh=sm
+  "Cylinder":
+   var cm=CylinderMesh.new()
+   cm.top_radius=max(.05,size.x*.5)
+   cm.bottom_radius=max(.05,size.z*.5)
+   cm.height=max(.1,size.y)
+   mesh.mesh=cm
+  "Capsule":
+   var cm=CapsuleMesh.new()
+   cm.radius=max(.05,size.x*.5)
+   cm.height=max(.1,size.y)
+   mesh.mesh=cm
+  "Wedge":
+   var pm=PrismMesh.new()
+   pm.size=size
+   mesh.mesh=pm
+  _:
+   var bm=BoxMesh.new()
+   bm.size=size
+   mesh.mesh=bm
+ var md=d.get("material",{})
  var m=StandardMaterial3D.new()
- m.albedo_color=Color(str(d.get("color","#d8e1e8")))
+ if md is Dictionary:
+  m.albedo_color=Color(str(md.get("color",d.get("color","#d8e1e8"))))
+  m.metallic=float(md.get("metallic",0.0))
+  m.roughness=float(md.get("roughness",.7))
+  m.transparency=int(md.get("transparency",0)) as BaseMaterial3D.Transparency
+  m.emission_enabled=bool(md.get("emission_enabled",false))
+  m.emission=Color(str(md.get("emission","#000000")))
+  if md.has("texture_png"):
+   var image=Image.new()
+   var bytes=Marshalls.base64_to_raw(str(md["texture_png"]))
+   if image.load_png_from_buffer(bytes)==OK:
+    m.albedo_texture=ImageTexture.create_from_image(image)
+ else:
+  m.albedo_color=Color(str(d.get("color","#d8e1e8")))
  mesh.material_override=m
  p.add_child(mesh)
  var cs=CollisionShape3D.new()
  cs.name="Collision"
  var bs=BoxShape3D.new()
- bs.size=Vector3.ONE
+ bs.size=size
  cs.shape=bs
  cs.disabled=not bool(d.get("collision",true))
  p.add_child(cs)
  p.position=_vec(d.get("position",[0,.5,0]))
  p.rotation=_vec(d.get("rotation",[0,0,0]))
  p.scale=_vec(d.get("scale",[1,1,1]))
- p.set_meta("shape",str(d.get("shape","Block")))
+ p.set_meta("shape",shape_name)
  p.set_meta("anchored",bool(d.get("anchored",true)))
  p.freeze=bool(d.get("anchored",true))
  p.set_meta("collision",bool(d.get("collision",true)))
+ if bool(d.get("point_light",false)):
+  var light=OmniLight3D.new()
+  light.name="F3XPointLight"
+  light.position=Vector3(0,1,0)
+  p.add_child(light)
+ if bool(d.get("particles",false)):
+  var particles=GPUParticles3D.new()
+  particles.name="F3XDecorativeParticles"
+  particles.amount=24
+  particles.lifetime=1.5
+  var process=ParticleProcessMaterial.new()
+  process.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+  process.emission_sphere_radius=.35
+  process.initial_velocity_min=.4
+  process.initial_velocity_max=1.2
+  process.gravity=Vector3(0,.4,0)
+  particles.process_material=process
+  var particle_mesh=SphereMesh.new()
+  particle_mesh.radius=.05
+  particle_mesh.height=.1
+  particles.draw_pass_1=particle_mesh
+  p.add_child(particles)
  return p
 
 func _vec(a:Array)->Vector3: return Vector3(float(a[0]),float(a[1]),float(a[2]))
@@ -735,12 +829,20 @@ func _restore(data:Dictionary):
  for p in parts:
   if is_instance_valid(p): p.queue_free()
  parts.clear()
- selected=null
+ var groups={}
  for d in data.get("items",[]):
   if d is Dictionary:
    var p=_part_from_data(d)
    add_child(p)
    parts.append(p)
+   var group_name=str(d.get("group",""))
+   if not group_name.is_empty():
+    if not groups.has(group_name):
+     var group=Node3D.new()
+     group.name=group_name
+     add_child(group)
+     groups[group_name]=group
+    p.reparent(groups[group_name],true)
  restoring=false
  inspector.visible=false
  _refresh_explorer()
