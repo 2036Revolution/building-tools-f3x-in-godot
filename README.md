@@ -12,7 +12,6 @@ The primary editor is a browser-native 3D workspace built with Babylon.js and Ha
 
 - Main landing page: https://2036revolution.github.io/building-tools-f3x-in-godot/
 - Browser 3D editor: https://2036revolution.github.io/building-tools-f3x-in-godot/editor/
-- Legacy Godot experiment: https://2036revolution.github.io/building-tools-f3x-in-godot/godot/
 - RBXM/RBXMX preview: https://2036revolution.github.io/building-tools-f3x-in-godot/rbx-preview/
 
 No local install is required. The editor uses ordinary browser JavaScript and WebGL2; Havok runs through WebAssembly. Havok requires WebAssembly SIMD, which is supported on iOS 16.4 and later. If physics initialization fails, the page reports that status rather than hiding the failure.
@@ -50,6 +49,6 @@ Neither site lets a web page call it directly, so both go through the Cloudflare
 
 ## Build and deployment
 
-GitHub Actions builds the Babylon.js app from web-editor/, exports the older Godot experiment into /godot/, includes the RBXM preview under /rbx-preview/, and deploys the static landing page and editor to GitHub Pages.
+GitHub Actions builds the Babylon.js app from web-editor/, includes the RBXM preview under /rbx-preview/, and deploys the static landing page and editor to GitHub Pages.
 
 Dependencies are pinned in web-editor/package.json; the published editor bundles its dependencies locally instead of loading Babylon or Havok from a third-party CDN.
