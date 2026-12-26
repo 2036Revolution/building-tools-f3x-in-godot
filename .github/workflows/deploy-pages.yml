@@ -3,6 +3,8 @@ name: Build and deploy Godot web client
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -65,6 +67,41 @@ jobs:
         run: |
           mkdir -p build
           "$GODOT" --headless --path . --export-release "Web" build/index.html
+
+      - name: Check out RBX-to-Godot browser preview
+        uses: actions/checkout@v4
+        with:
+          repository: 2036Revolution/vibecoded-rbx-to-godot
+          ref: main
+          path: preview-source
+
+      - name: Set up Node.js for browser preview
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build browser-only RBXM/RBXMX preview
+        working-directory: preview-source/web-preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install
+          mkdir -p dist/vendor
+          cp -R public/. dist/
+          cp src/preview-geometry.mjs dist/preview-geometry.mjs
+          cp node_modules/three/build/three.module.js dist/three.module.js
+          sed -i 's|/styles.css|./styles.css|g; s|/app.js|./app.bundle.js|g' dist/index.html
+          npx --yes esbuild@0.24.2 public/pages-app.js --bundle --format=esm --outfile=dist/app.bundle.js --external:./viewport.js --external:./vendor/rbxBinaryParser.js
+          cp public/viewport.js dist/viewport.js
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/MrSprinkleToes/rbxBinaryParser/6e9f3a835054bb39ff442d5d830b0c4ac369dea2/dist/client/rbxBinaryParser.js" -o dist/vendor/rbxBinaryParser.js
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/MrSprinkleToes/rbxBinaryParser/6e9f3a835054bb39ff442d5d830b0c4ac369dea2/LICENSE.txt" -o dist/vendor/RBINARY-PARSER-LICENSE.txt
+          touch dist/.nojekyll
+          test -s dist/index.html
+          test -s dist/app.bundle.js
+          test -s dist/vendor/rbxBinaryParser.js
+          node --check dist/app.bundle.js
+          mkdir -p ../../build/rbx-preview
+          cp -R dist/. ../../build/rbx-preview/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
