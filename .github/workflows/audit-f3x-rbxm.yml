@@ -41,6 +41,7 @@ jobs:
           set -euo pipefail
           mkdir -p audit
           rbxm-kit inspect "F3X Tool.rbxm" > audit/instance-inventory.txt
+          rbxm-kit textconv "F3X Tool.rbxm" > audit/model-properties.txt
           rbxm-kit scripts "F3X Tool.rbxm" --full > audit/script-sources.txt
           {
             echo "F3X RBXM audit"
