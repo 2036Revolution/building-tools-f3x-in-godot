@@ -6,6 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)").matches;
@@ -25,7 +26,7 @@ const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a })
   let from = null, off = [0, 0];
   about.addEventListener("pointerdown", (e) => { from = [e.clientX - off[0], e.clientY - off[1], e.clientX, e.clientY, false]; about.setPointerCapture(e.pointerId); });
   about.addEventListener("pointermove", (e) => { if (!from) return; if (Math.hypot(e.clientX - from[2], e.clientY - from[3]) > 5) from[4] = true; if (from[4]) { off = [e.clientX - from[0], e.clientY - from[1]]; dock.style.translate = `${off[0]}px ${off[1]}px`; } });
-  about.addEventListener("pointerup", () => { const moved = from?.[4]; from = null; if (!moved) manualWindow(manual, "#ffb000", coarse ? "On a phone: tap a part to select it, drag one finger to look around, pinch to zoom, and drag two fingers to move. With the Move tool, drag a selected part to slide it. Multi-select at the top adds parts to your selection." : "On this page: right-drag (or drag empty space) to look around, scroll to zoom, middle-drag to pan, and WASD, Q and E to move."); });
+  about.addEventListener("pointerup", () => { const moved = from?.[4]; from = null; if (!moved) manualWindow(manual, "#ffb000", coarse ? "On a phone: tap a part to select it, drag one finger to look around, pinch to zoom, and drag two fingers to move. With the Move tool, drag a selected part to slide it. Multi-select at the top adds parts to your selection." : "On this page the camera works like Roblox Studio: right-drag to look around, scroll to zoom, middle-drag to pan, and WASD, Q and E to fly. Left-drag from the baseplate or empty space to select parts in a box."); });
   about.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") manualWindow(manual, "#ffb000"); });
   dock.append(list, pane, about);
 }
@@ -87,12 +88,13 @@ function relayout() {
   document.documentElement.style.setProperty("--k", k); document.body.classList.toggle("short", H < 470 * k); document.body.classList.toggle("small", coarse || W < 640);
   const t = tool(); if (!t) return;
   const g = t.ui, el = g.el.style, small = document.body.classList.contains("small"); g.layout(W / k, H / k);
-  const p = small ? Math.min(k, (H - 48 - 38 - ($("hud").dataset.safe | 0)) / g.bottom()) : k, full = g.bottom() * p; // shrink a tall panel rather than cover the bars
+  const top = document.body.classList.contains("short") ? 48 : 66; // room for the buttons and the part count
+  const p = small ? Math.min(k, (H - top - 38 - ($("hud").dataset.safe | 0)) / g.bottom()) : k, full = g.bottom() * p; // shrink a tall panel rather than cover the bars
   el.transformOrigin = "0 0";
   const kb = vh < H - 120 && !!vv; // the on-screen keyboard is open, so sit just above it
   let x = parseFloat(el.left) * k, y = parseFloat(el.top) * k;
   if (small) { x = 4; y = (kb ? vv.offsetTop + vh - 10 : H - 38 - ($("hud").dataset.safe | 0)) - full; }
-  y = kb ? y : Math.max(46, Math.min(y, H - full - 30)); Object.assign(el, { left: x + "px", top: y + "px", transform: `scale(${p})` });
+  y = kb ? y : Math.max(top - 2, Math.min(y, H - full - 30)); Object.assign(el, { left: x + "px", top: y + "px", transform: `scale(${p})` });
 }
 setRelayout(() => relayout());
 const resize = () => { engine.resize(); $("hud").dataset.safe = parseInt(getComputedStyle($("hud")).paddingBottom) || 0; relayout(); };
@@ -100,7 +102,11 @@ addEventListener("resize", resize); addEventListener("orientationchange", () => 
 
 /* ---------- keep everything in step ---------- */
 let saveTimer = 0;
-const keep = () => { try { localStorage.setItem("f3x-workspace", JSON.stringify(toFile())); } catch { /* storage is full or blocked */ } };
+const fileSize = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(2)} MB`);
+let bytes = null;
+$("top").append(h("div", { id: "stats", title: "Parts in this build, and the size of its saved file" })); // last in the bar, so it follows however many buttons there are
+function drawStats() { const n = all("part").length; $("stats").textContent = `${n.toLocaleString()} part${n === 1 ? "" : "s"}${bytes === null ? "" : ` · ${fileSize(bytes)}`}`; }
+const keep = () => { const text = JSON.stringify(toFile()); bytes = new Blob([text]).size; drawStats(); try { localStorage.setItem("f3x-workspace", text); } catch { /* storage is full or blocked */ } };
 addEventListener("pagehide", keep); document.addEventListener("visibilitychange", () => document.hidden && keep());
 function outlines() {
   const weld = tool()?.name === "Weld" && S.sel.length > 1, list = [];
@@ -113,26 +119,43 @@ function refresh() {
   for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
   $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
   tool()?.update?.(); drawExplorer(); drawHud(); outlines();
-  clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
+  drawStats(); clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
 }
 onChange(refresh);
 const use = (t) => { equip(t); refresh(); };
 toolButtons.forEach((b, t) => b.addEventListener("click", () => use(t)));
 
-/* ---------- pointer: tap to select, drag to look around, or drag a part ---------- */
+/* ---------- pointer: left-drag selects in a box or moves a part, right-drag looks; one finger looks on a phone ---------- */
 const ptr = new Map(); let g = null; const rect = $("rect");
 const multiKey = (e) => e.shiftKey || S.multi;
 const tapPick = (x, y) => pick(x, y);
+// Everything whose outline on screen touches the box, plus what was selected before if adding.
+function boxSelect(a, x, y) {
+  const x0 = Math.min(a.x, x), x1 = Math.max(a.x, x), y0 = Math.min(a.y, y), y1 = Math.max(a.y, y);
+  Object.assign(rect.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" }); rect.hidden = false;
+  const inside = all("part").filter((p) => {
+    if (p.locked) return false;
+    const q = Q(p.rot), c = V(p.pos), lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    for (let i = 0; i < 8; i++) {
+      const s = project(new Vector3(p.size[0] * (i & 1 ? 0.5 : -0.5), p.size[1] * (i & 2 ? 0.5 : -0.5), p.size[2] * (i & 4 ? 0.5 : -0.5)).applyRotationQuaternion(q).addInPlace(c));
+      if (s.depth < 0.1) return false; // partly behind the camera
+      lo[0] = Math.min(lo[0], s.x); hi[0] = Math.max(hi[0], s.x); lo[1] = Math.min(lo[1], s.y); hi[1] = Math.max(hi[1], s.y);
+    }
+    return lo[0] <= x1 && hi[0] >= x0 && lo[1] <= y1 && hi[1] >= y0;
+  });
+  const next = [...new Set([...a.keep, ...inside.map((p) => targetOf(p.id))])];
+  if (next.join() !== S.sel.join()) select(next);
+}
 canvas.addEventListener("pointerdown", (e) => {
   document.activeElement?.blur?.(); closeMenus(); canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptr.size === 2) { g?.drag?.end(); if (g?.rect) rect.hidden = true; cancelDrag(); g = { pinch: true }; return; }
+  if (ptr.size === 2) { g?.drag?.end(); rect.hidden = true; cancelDrag(); g = { pinch: true }; return; }
   if (ptr.size > 2) return;
   const x = e.clientX, y = e.clientY; g = { x, y, lx: x, ly: y, button: e.button, moved: false };
   if (e.button === 0) {
     const hit = tapPick(x, y);
     if (tool().name === "New Part" && e.pointerType === "mouse") { const p = tool().create(hit); if (p) { use("Move"); g.drag = tool().grab({ id: p.id, point: hit.point, normal: hit.normal }, false); g.done = true; } }
     else if (tool().grab && hit) g.drag = tool().grab(hit, multiKey(e));
-    g.box = e.shiftKey && !g.drag;
+    g.box = e.pointerType === "mouse" && !g.drag && !g.done; g.keep = multiKey(e) ? [...S.sel] : []; g.before = [...S.sel];
   }
 });
 canvas.addEventListener("pointermove", (e) => {
@@ -146,7 +169,8 @@ canvas.addEventListener("pointermove", (e) => {
     if (!g.moved) { g.moved = true; p.x = e.clientX; p.y = e.clientY; if (!g.drag) return; }
     if (g.drag) g.drag.move(e.clientX, e.clientY);
     else if (g.button === 1) pan(dx, dy);
-    else if (g.box) { rect.hidden = false; Object.assign(rect.style, { left: Math.min(g.x, e.clientX) + "px", top: Math.min(g.y, e.clientY) + "px", width: Math.abs(e.clientX - g.x) + "px", height: Math.abs(e.clientY - g.y) + "px" }); }
+    else if (g.box) boxSelect(g, e.clientX, e.clientY);
+    else if (e.pointerType === "mouse") look(dx, dy);
     else orbit(dx, dy);
   }
   p.x = e.clientX; p.y = e.clientY;
@@ -154,7 +178,7 @@ canvas.addEventListener("pointermove", (e) => {
 function finish(e, cancelled) {
   if (!ptr.delete(e.pointerId)) return; const a = g; if (ptr.size) return; g = null; if (!a || a.pinch) return;
   a.drag?.end();
-  if (a.box && a.moved) { rect.hidden = true; const [x0, x1] = [a.x, e.clientX].sort((p, q) => p - q), [y0, y1] = [a.y, e.clientY].sort((p, q) => p - q); select([...S.sel, ...all("part").filter((p) => { if (p.locked) return false; const s = project(V(p.pos)); return s.depth > 0 && s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1; }).map((p) => targetOf(p.id))]); return; }
+  if (a.box && a.moved) { rect.hidden = true; if (cancelled) select(a.before); return; }
   if (a.moved || a.done || cancelled || a.button !== 0) return;
   const hit = tapPick(a.x, a.y);
   if (tool().name === "New Part") { if (tool().create(hit)) use("Move"); return; }
@@ -164,7 +188,7 @@ function finish(e, cancelled) {
 }
 canvas.addEventListener("pointerup", (e) => finish(e, false)); canvas.addEventListener("pointercancel", (e) => finish(e, true));
 canvas.addEventListener("pointerleave", () => { hoverAt = null; if (hover) { hover = null; refreshHover(); } });
-canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0025)); }, { passive: false });
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); dolly(e.clientX, e.clientY, -Math.max(-100, Math.min(100, e.deltaY * (e.deltaMode ? 30 : 1))) * 0.05); }, { passive: false });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("dblclick", (e) => { const p = pick(e.clientX, e.clientY); if (p) { view.target.copyFrom(p.point); placeCamera(); } });
 for (const n of ["gesturestart", "gesturechange"]) document.addEventListener(n, (e) => e.preventDefault()); // Safari's page zoom
@@ -199,7 +223,7 @@ addEventListener("keyup", (e) => down.delete(e.key.toLowerCase())); addEventList
 let tick = 0;
 engine.runRenderLoop(() => {
   const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
-  if (down.size) { const s = dt * Math.max(8, view.dist * 0.9), f = new Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw)), r = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), ax = (a, b) => (down.has(a) - down.has(b)) * s; view.target.addInPlace(f.scale(ax("w", "s"))).addInPlace(r.scale(ax("d", "a"))).addInPlaceFromFloats(0, ax("e", "q"), 0); placeCamera(); }
+  if (down.size) { const s = dt * Math.max(8, view.dist * 0.9), c = Math.cos(view.pitch), f = new Vector3(-c * Math.sin(view.yaw), -Math.sin(view.pitch), -c * Math.cos(view.yaw)), r = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), ax = (a, b) => (down.has(a) - down.has(b)) * s; view.target.addInPlace(f.scale(ax("w", "s"))).addInPlace(r.scale(ax("d", "a"))).addInPlaceFromFloats(0, ax("e", "q"), 0); placeCamera(); }
   readPhysics(); updateHandles();
   for (const id of S.sel) { const b = boxOf(id); if (b) moveOutline(id, b); }
   if (++tick % 6 === 0) {
