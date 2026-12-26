@@ -652,7 +652,7 @@ func _import():
  var d=AcceptDialog.new()
  d.title="Import workspace JSON"
  d.dialog_text="Paste a Godot workspace JSON document. F3X and Buildverse serializers are distinct formats."
- get_child(0).add_child(d)
+ ui_layer.add_child(d)
  var edit=TextEdit.new()
  edit.custom_minimum_size=Vector2(560,300)
  d.add_child(edit)
