@@ -1,11 +1,12 @@
 import "@fontsource-variable/montserrat/wght.css";
 import "./style.css";
 import { closeMenus, h, img, manualWindow, notify, richText } from "./gui.js";
-import { Q, V, camera, canvas, dolly, engine, look, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
+import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
 import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)").matches;
@@ -103,6 +104,7 @@ addEventListener("resize", resize); addEventListener("orientationchange", () => 
 let saveTimer = 0;
 const fileSize = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(2)} MB`);
 let bytes = null;
+$("top").append($("stats")); // last in the bar, so it follows however many buttons there are
 function drawStats() { const n = all("part").length; $("stats").textContent = `${n.toLocaleString()} part${n === 1 ? "" : "s"}${bytes === null ? "" : ` · ${fileSize(bytes)}`}`; }
 const keep = () => { const text = JSON.stringify(toFile()); bytes = new Blob([text]).size; drawStats(); try { localStorage.setItem("f3x-workspace", text); } catch { /* storage is full or blocked */ } };
 addEventListener("pagehide", keep); document.addEventListener("visibilitychange", () => document.hidden && keep());
