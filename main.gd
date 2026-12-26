@@ -188,6 +188,7 @@ func _ui():
  inspector.visible=false
  inspector.add_theme_stylebox_override("panel",_style(Color("#202630")))
  ui_layer.add_child(inspector)
+ _update_tool_buttons()
 
 func _style(c:Color)->StyleBoxFlat:
  var s=StyleBoxFlat.new()
