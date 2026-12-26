@@ -44,7 +44,7 @@ The editor's f3x-browser-workspace JSON is a temporary, explicitly named workspa
 
 Export (Shift-P) also uploads the selection in F3X's own SerializationV3 format, ported from the rbxm to `web-editor/src/serialize.js`, to f3xteam.com or apis.valencel.com, and shows the import code. Both sites use the rbxm's `/bt/export` address. When checked on 26 December 2026, apis.valencel.com accepted exports and f3xteam.com did not respond. Welds and spawn locations are not part of that format.
 
-Neither site lets a web page call it directly, so uploads go through the Cloudflare Worker in `export-relay/`. Deploy it, then put its address in `web-editor/.env`; until then the editor says uploading isn't set up.
+Neither site lets a web page call it directly, so uploads go through the Cloudflare Worker in `export-relay/`. It is deployed as `f3x-export-relay`, and its address is set in `web-editor/.env`.
 
 ## Build and deployment
 
