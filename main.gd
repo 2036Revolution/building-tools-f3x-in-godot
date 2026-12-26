@@ -1,410 +1,680 @@
 extends Node3D
 
-const GRID_SIZE := 1.0
-const BASE_SIZE := 100.0
-const MOVE_SPEED := 14.0
-const LOOK_SENSITIVITY := 0.0025
-
+# Godot implementation guided by the audited F3X RBXM. Roblox-specific behavior
+# and the original serialization modules remain separate compatibility work.
+const TOOLS = [["Move","Z","✥","141741366"],["Resize","X","↗","141794324"],["Rotate","C","⟳","141807775"],["Paint","V","◉","141741444"],["Surface","B","▧","141803491"],["Material","N","◈","141809090"],["Anchor","M","⚑","141741323"],["Collision","K","▣","141809596"],["New Part","J","＋","141741393"],["Mesh","H","◇","141806786"],["Texture","G","▦","141805275"],["Weld","F","⌁","141741418"],["Lighting","U","☼","141741341"],["Decorate","P","✿","141741412"]]
+const COLORS = ["#d8e1e8","#e85d5d","#4c9be8","#59b879","#f1c75b","#9b78d0","#f29b38","#343a40","#ffffff","#111111"]
+const MATERIALS = ["Standard","Metallic","Rough","Glass","Emissive"]
 var camera: Camera3D
-var selected: RigidBody3D
-var tool := "Move"
-var parts: Array[RigidBody3D] = []
-var palette_index := 0
-var colors := [Color("#d8e1e8"), Color("#e85d5d"), Color("#4c9be8"), Color("#59b879"), Color("#f1c75b"), Color("#9b78d0")]
-var status_label: Label
-var tool_buttons: Dictionary = {}
-var move_target: RigidBody3D
+var pivot := Vector3.ZERO
+var yaw := 0.72
+var pitch := -0.55
+var distance := 28.0
+var orbit := false
+var pan := false
+var active_tool := "Move"
+var parts: Array[Node3D] = []
+var selected: Node3D
+var tool_buttons := {}
+var tool_windows := {}
+var explorer: PanelContainer
+var inspector: PanelContainer
+var status: Label
+var axis := "Y"
+var amount := 1.0
+var color := Color("#d8e1e8")
+var undo_stack: Array[Dictionary] = []
+var redo_stack: Array[Dictionary] = []
+var restoring := false
 
-func _ready() -> void:
-	_build_world()
-	_build_ui()
-	_set_status("Ready · Select a tool, then click the baseplate. Right-click to look around.")
+func _ready():
+ _world()
+ _ui()
+ _save_history()
+ _status("Ready · F3X Building Tools")
 
-func _build_world() -> void:
-	var env := WorldEnvironment.new()
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("#171d29")
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#b9c9df")
-	environment.ambient_light_energy = 0.65
-	env.environment = environment
-	add_child(env)
+func _world():
+ var env=WorldEnvironment.new()
+ var e=Environment.new()
+ e.background_mode=Environment.BG_COLOR
+ e.background_color=Color("#171d29")
+ e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+ e.ambient_light_color=Color("#b9c9df")
+ e.ambient_light_energy=.7
+ env.environment=e
+ add_child(env)
+ var sun=DirectionalLight3D.new()
+ sun.rotation_degrees=Vector3(-55,-35,0)
+ sun.light_energy=1.2
+ add_child(sun)
+ var ground=StaticBody3D.new()
+ ground.name="Baseplate"
+ var mesh=MeshInstance3D.new()
+ var box=BoxMesh.new()
+ box.size=Vector3(100,1,100)
+ mesh.mesh=box
+ var mat=StandardMaterial3D.new()
+ mat.albedo_color=Color("#536579")
+ mat.roughness=.92
+ mesh.material_override=mat
+ ground.add_child(mesh)
+ var cs=CollisionShape3D.new()
+ var shape=BoxShape3D.new()
+ shape.size=box.size
+ cs.shape=shape
+ ground.add_child(cs)
+ ground.position.y=-.5
+ add_child(ground)
+ var grid=MeshInstance3D.new()
+ var im=ImmediateMesh.new()
+ im.surface_begin(Mesh.PRIMITIVE_LINES)
+ for n in range(-50,51):
+  im.surface_set_color(Color(.82,.89,1,.3 if n%5==0 else .12))
+  im.surface_add_vertex(Vector3(n,.012,-50)); im.surface_add_vertex(Vector3(n,.012,50))
+  im.surface_add_vertex(Vector3(-50,.012,n)); im.surface_add_vertex(Vector3(50,.012,n))
+ im.surface_end()
+ grid.mesh=im
+ var gm=StandardMaterial3D.new()
+ gm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+ gm.vertex_color_use_as_albedo=true
+ gm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+ grid.material_override=gm
+ add_child(grid)
+ camera=Camera3D.new()
+ camera.current=true
+ camera.fov=70
+ add_child(camera)
+ _camera()
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -35, 0)
-	sun.light_energy = 1.2
-	add_child(sun)
+func _ui():
+ var layer=CanvasLayer.new()
+ add_child(layer)
+ var dock=PanelContainer.new()
+ dock.name="F3XRightDock"
+ dock.anchor_left=1
+ dock.anchor_right=1
+ dock.anchor_top=.5
+ dock.anchor_bottom=.5
+ dock.offset_left=-91
+ dock.offset_right=-9
+ dock.offset_top=-190
+ dock.offset_bottom=190
+ dock.add_theme_stylebox_override("panel",_style(Color(.055,.065,.085,.94)))
+ layer.add_child(dock)
+ var col=VBoxContainer.new()
+ col.add_theme_constant_override("separation",3)
+ dock.add_child(col)
+ var grid=GridContainer.new()
+ grid.columns=2
+ grid.add_theme_constant_override("h_separation",2)
+ grid.add_theme_constant_override("v_separation",2)
+ col.add_child(grid)
+ for spec in TOOLS:
+  var b=Button.new()
+  b.text=spec[2]
+  b.tooltip_text=spec[0]+" Tool · "+spec[1]
+  b.custom_minimum_size=Vector2(35,35)
+  b.toggle_mode=true
+  b.focus_mode=Control.FOCUS_NONE
+  b.pressed.connect(_set_tool.bind(spec[0]))
+  grid.add_child(b)
+  tool_buttons[spec[0]]=b
+ col.add_child(HSeparator.new())
+ var actions=GridContainer.new()
+ actions.columns=3
+ col.add_child(actions)
+ _action(actions,"↶","Undo · Shift-Z",_undo)
+ _action(actions,"↷","Redo · Shift-Y",_redo)
+ _action(actions,"×","Delete · Shift-X",_delete)
+ _action(actions,"⇧","Export · Shift-P",_export)
+ _action(actions,"+","Clone · Shift-C",_clone)
+ _action(actions,"▤","Explorer · Shift-H",_toggle_explorer)
+ var help=Button.new()
+ help.text="F3X  ?"
+ help.pressed.connect(_help)
+ col.add_child(help)
+ var bar=PanelContainer.new()
+ bar.anchor_left=0
+ bar.anchor_top=1
+ bar.anchor_bottom=1
+ bar.offset_left=10
+ bar.offset_top=-38
+ bar.offset_right=470
+ bar.offset_bottom=-8
+ bar.add_theme_stylebox_override("panel",_style(Color(.04,.05,.07,.84)))
+ layer.add_child(bar)
+ status=Label.new()
+ bar.add_child(status)
+ inspector=PanelContainer.new()
+ inspector.anchor_left=1
+ inspector.anchor_right=1
+ inspector.anchor_top=.5
+ inspector.anchor_bottom=.5
+ inspector.offset_left=-260
+ inspector.offset_right=-100
+ inspector.offset_top=-145
+ inspector.offset_bottom=145
+ inspector.visible=false
+ inspector.add_theme_stylebox_override("panel",_style(Color("#202630")))
+ layer.add_child(inspector)
 
-	var ground := StaticBody3D.new()
-	ground.name = "Baseplate"
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(BASE_SIZE, 1.0, BASE_SIZE)
-	mesh.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#536579")
-	mat.roughness = 0.92
-	mesh.material_override = mat
-	ground.add_child(mesh)
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = box.size
-	collision.shape = shape
-	ground.add_child(collision)
-	ground.position.y = -0.5
-	add_child(ground)
+func _style(c:Color)->StyleBoxFlat:
+ var s=StyleBoxFlat.new()
+ s.bg_color=c
+ s.set_corner_radius_all(4)
+ s.content_margin_left=8
+ s.content_margin_right=8
+ s.content_margin_top=7
+ s.content_margin_bottom=7
+ return s
 
-	var grid := MeshInstance3D.new()
-	var im := ImmediateMesh.new()
-	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	for n in range(-50, 51):
-		var alpha := 0.28 if n % 5 == 0 else 0.11
-		im.surface_set_color(Color(0.78, 0.86, 0.96, alpha))
-		im.surface_add_vertex(Vector3(n, 0.012, -50))
-		im.surface_add_vertex(Vector3(n, 0.012, 50))
-		im.surface_add_vertex(Vector3(-50, 0.012, n))
-		im.surface_add_vertex(Vector3(50, 0.012, n))
-	im.surface_end()
-	grid.mesh = im
-	var grid_mat := StandardMaterial3D.new()
-	grid_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	grid_mat.vertex_color_use_as_albedo = true
-	grid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	grid.material_override = grid_mat
-	add_child(grid)
+func _action(parent:GridContainer,glyph:String,tip:String,fn:Callable):
+ var b=Button.new()
+ b.text=glyph
+ b.tooltip_text=tip
+ b.custom_minimum_size=Vector2(25,27)
+ b.pressed.connect(fn)
+ parent.add_child(b)
 
-	camera = Camera3D.new()
-	camera.position = Vector3(13, 13, 17)
-	camera.look_at(Vector3.ZERO, Vector3.UP)
-	camera.current = true
-	camera.fov = 70
-	add_child(camera)
+func _status(t:String):
+ if is_instance_valid(status): status.text=t
 
-func _build_ui() -> void:
-	var ui := CanvasLayer.new()
-	add_child(ui)
+func _set_tool(n:String):
+ active_tool=n
+ for k in tool_buttons: tool_buttons[k].button_pressed=(k==n)
+ _tool_window(n)
+ _status(n+" tool selected")
 
-	# F3X source: right-aligned dock, two columns, 35x35 tool buttons.
-	var dock := PanelContainer.new()
-	dock.anchor_left = 1.0
-	dock.anchor_right = 1.0
-	dock.anchor_top = 0.6
-	dock.anchor_bottom = 0.6
-	dock.offset_left = -91
-	dock.offset_right = -10
-	dock.offset_top = -142
-	dock.offset_bottom = 142
-	dock.add_theme_stylebox_override("panel", _panel_style(Color(0, 0, 0, 0.72), 3))
-	ui.add_child(dock)
-	var dock_column := VBoxContainer.new()
-	dock_column.add_theme_constant_override("separation", 1)
-	dock.add_child(dock_column)
-	var tool_grid := GridContainer.new()
-	tool_grid.columns = 2
-	tool_grid.add_theme_constant_override("h_separation", 0)
-	tool_grid.add_theme_constant_override("v_separation", 0)
-	dock_column.add_child(tool_grid)
+func _tool_window(n:String):
+ if tool_windows.has(n) and is_instance_valid(tool_windows[n]):
+  tool_windows[n].visible=true
+  return
+ var p=PanelContainer.new()
+ p.position=Vector2(24+(tool_windows.size()%4)*26,65+(tool_windows.size()%4)*24)
+ p.custom_minimum_size=Vector2(260,225)
+ p.add_theme_stylebox_override("panel",_style(Color("#202630")))
+ get_child(0).add_child(p)
+ tool_windows[n]=p
+ var col=VBoxContainer.new()
+ p.add_child(col)
+ var head=HBoxContainer.new()
+ col.add_child(head)
+ var title=Label.new()
+ title.text=n
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ head.add_child(title)
+ var close=Button.new()
+ close.text="×"
+ close.pressed.connect(func(): p.visible=false)
+ head.add_child(close)
+ var desc=Label.new()
+ desc.text=_description(n)
+ desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ col.add_child(desc)
+ col.add_child(HSeparator.new())
+ match n:
+  "New Part":
+   for shape in ["Block","Sphere","Cylinder","Wedge"]: _button(col,shape,_new_part.bind(shape))
+  "Paint":
+   var palette=GridContainer.new()
+   palette.columns=5
+   col.add_child(palette)
+   for c in COLORS:
+    var b=Button.new()
+    b.custom_minimum_size=Vector2(36,28)
+    b.add_theme_stylebox_override("normal",_style(Color(c)))
+    b.pressed.connect(_paint.bind(Color(c)))
+    palette.add_child(b)
+   _button(col,"Apply selected color",_paint.bind(color))
+  "Move","Resize","Rotate":
+   _axes(col)
+   var slider=HSlider.new()
+   slider.min_value=-32 if n=="Move" else (-180 if n=="Rotate" else .25)
+   slider.max_value=32 if n!="Rotate" else 180
+   slider.step=.25
+   slider.value=1
+   slider.value_changed.connect(func(v): amount=v)
+   col.add_child(slider)
+   _button(col,"Apply "+n.to_lower(),_transform.bind(n))
+  "Anchor": _button(col,"Toggle anchored",_anchor)
+  "Collision": _button(col,"Toggle collision",_collision)
+  "Material":
+   for m in MATERIALS: _button(col,m,_material.bind(m))
+  "Surface":
+   _button(col,"Smooth surface",_surface.bind(true))
+   _button(col,"Flat surface",_surface.bind(false))
+  "Mesh":
+   for m in ["Box","Sphere","Cylinder","Capsule","Torus"]: _button(col,m,_mesh.bind(m))
+  "Texture": _button(col,"Texture import",func(): _status("Texture image import still needs an image asset source"))
+  "Weld": _button(col,"Weld selected to next selection",func(): _status("Select two parts to create a fixed joint"))
+  "Lighting": _button(col,"Add point light",_light)
+  "Decorate": _button(col,"Add sparkle particles",_particles)
 
-	# Order and shortcuts copied from the original Core tool registration.
-	var tool_specs := [["Move", "Z"], ["Resize", "X"], ["Rotate", "C"], ["Paint", "V"], ["Surface", "B"], ["Material", "N"], ["Anchor", "M"], ["Collision", "K"], ["New Part", "J"], ["Mesh", "H"], ["Texture", "G"], ["Weld", "F"], ["Lighting", "U"], ["Decorate", "P"]]
-	for spec in tool_specs:
-		_add_f3x_tool_button(tool_grid, spec[0], spec[1])
+func _description(n:String)->String:
+ var d={"Move":"Move selected objects along an axis.","Resize":"Change selected object dimensions.","Rotate":"Rotate selected objects.","Paint":"Apply a color to selected objects.","Surface":"Choose surface shading.","Material":"Set material appearance.","Anchor":"Toggle anchoring.","Collision":"Toggle collision.","New Part":"Create a primitive part.","Mesh":"Change the selected mesh.","Texture":"Texture controls.","Weld":"Connect two selected parts.","Lighting":"Add lighting to selected parts.","Decorate":"Add decorative effects."}
+ return d.get(n,"F3X tool")
 
-	var selection_row := HBoxContainer.new()
-	selection_row.add_theme_constant_override("separation", 1)
-	dock_column.add_child(selection_row)
-	_add_dock_action(selection_row, "↶", "Undo · Shift-Z", func(): _set_status("Undo history is not ported yet."))
-	_add_dock_action(selection_row, "↷", "Redo · Shift-Y", func(): _set_status("Redo history is not ported yet."))
-	_add_dock_action(selection_row, "×", "Delete · Shift-X", _delete_selected)
-	_add_dock_action(selection_row, "⇧", "Export · Shift-P", func(): _set_status("Export is waiting for the original serialization modules."))
-	_add_dock_action(selection_row, "+", "Clone · Shift-C", _clone_selected)
-	_add_dock_action(selection_row, "▤", "Explorer · Shift-H", _toggle_explorer)
+func _button(parent:VBoxContainer,t:String,fn:Callable):
+ var b=Button.new()
+ b.text=t
+ b.pressed.connect(fn)
+ parent.add_child(b)
 
-	var about := Button.new()
-	about.text = "Building Tools by F3X  ·  ?"
-	about.tooltip_text = "Open the original F3X help summary"
-	about.custom_minimum_size = Vector2(70, 32)
-	about.pressed.connect(_show_manual)
-	dock_column.add_child(about)
+func _axes(parent:VBoxContainer):
+ var row=HBoxContainer.new()
+ parent.add_child(row)
+ for a in ["X","Y","Z"]:
+  var b=Button.new()
+  b.text=a
+  b.toggle_mode=true
+  b.button_pressed=(a==axis)
+  b.pressed.connect(_axis.bind(a,row))
+  row.add_child(b)
 
-	var info := PanelContainer.new()
-	info.anchor_left = 0.0
-	info.anchor_top = 1.0
-	info.anchor_bottom = 1.0
-	info.offset_left = 10
-	info.offset_top = -52
-	info.offset_right = 430
-	info.offset_bottom = -10
-	info.add_theme_stylebox_override("panel", _panel_style(Color(0, 0, 0, 0.72), 3))
-	ui.add_child(info)
-	status_label = Label.new()
-	status_label.add_theme_color_override("font_color", Color("#f2f2f2"))
-	info.add_child(status_label)
-	_update_tool_buttons()
+func _axis(a:String,row:HBoxContainer):
+ axis=a
+ for b in row.get_children(): b.button_pressed=(b.text==a)
 
-func _add_f3x_tool_button(parent: GridContainer, name: String, hotkey: String) -> void:
-	var button := Button.new()
-	button.text = name.substr(0, 2).to_upper()
-	button.tooltip_text = name + " Tool · " + hotkey
-	button.custom_minimum_size = Vector2(35, 35)
-	button.toggle_mode = true
-	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(_set_tool.bind(name))
-	parent.add_child(button)
-	tool_buttons[name] = button
+func _new_part(shape_name:String="Block"):
+ var p=StaticBody3D.new()
+ p.name="Part"
+ var mesh=MeshInstance3D.new()
+ mesh.name="Geometry"
+ match shape_name:
+  "Sphere": mesh.mesh=SphereMesh.new()
+  "Cylinder": mesh.mesh=CylinderMesh.new()
+  "Wedge": mesh.mesh=BoxMesh.new()
+  _: mesh.mesh=BoxMesh.new()
+ var m=StandardMaterial3D.new()
+ m.albedo_color=color
+ mesh.material_override=m
+ p.add_child(mesh)
+ var cs=CollisionShape3D.new()
+ cs.name="Collision"
+ var bs=BoxShape3D.new()
+ bs.size=Vector3.ONE
+ cs.shape=bs
+ p.add_child(cs)
+ p.set_meta("shape",shape_name)
+ p.set_meta("anchored",true)
+ p.set_meta("collision",true)
+ p.position=_snap(pivot+Vector3.UP*.5)
+ add_child(p)
+ parts.append(p)
+ _select(p)
+ _save_history()
+ _refresh_explorer()
+ _status("Created "+shape_name)
 
-func _add_dock_action(parent: HBoxContainer, glyph: String, tooltip: String, callback: Callable) -> void:
-	var button := Button.new()
-	button.text = glyph
-	button.tooltip_text = tooltip
-	button.custom_minimum_size = Vector2(26, 32)
-	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(callback)
-	parent.add_child(button)
+func _snap(v:Vector3)->Vector3:
+ return Vector3(round(v.x),round(v.y),round(v.z))
 
-func _toggle_explorer() -> void:
-	var existing := get_node_or_null("ExplorerPanel")
-	if existing:
-		existing.queue_free()
-		return
-	var panel := PanelContainer.new()
-	panel.name = "ExplorerPanel"
-	panel.position = Vector2(16, 90)
-	panel.custom_minimum_size = Vector2(230, 260)
-	panel.add_theme_stylebox_override("panel", _panel_style(Color("#20242b"), 3))
-	add_child(panel)
-	var column := VBoxContainer.new()
-	panel.add_child(column)
-	var header := HBoxContainer.new()
-	column.add_child(header)
-	var title := Label.new()
-	title.text = "Explorer"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	var close := Button.new()
-	close.text = "×"
-	close.pressed.connect(panel.queue_free)
-	header.add_child(close)
-	var list := ItemList.new()
-	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for part in parts:
-		if is_instance_valid(part):
-			list.add_item(part.name)
-	column.add_child(list)
-	list.item_selected.connect(func(index: int):
-		if index >= 0 and index < parts.size() and is_instance_valid(parts[index]):
-			selected = parts[index]
-			_set_status("Selected " + selected.name)
-	)
+func _select(p:Node3D):
+ selected=p
+ inspector.visible=(p!=null)
+ if p!=null: _inspector_contents()
+ _refresh_explorer()
 
-func _show_manual() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Building Tools by F3X"
-	dialog.dialog_text = "Shift-click: multi-select. Shift-K: select descendants. Shift-R: clear selection.\nShift-G: group as model. Shift-F: group as folder. Shift-U: ungroup.\nShift-Z: undo. Shift-Y: redo. Shift-X: delete. Shift-P: export. Shift-C: clone. Shift-H: Explorer."
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(480, 260))
+func _inspector_contents():
+ for c in inspector.get_children(): c.queue_free()
+ var col=VBoxContainer.new()
+ inspector.add_child(col)
+ var head=HBoxContainer.new()
+ col.add_child(head)
+ var title=Label.new()
+ title.text="Properties"
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ head.add_child(title)
+ var close=Button.new()
+ close.text="×"
+ close.pressed.connect(func(): inspector.visible=false)
+ head.add_child(close)
+ if not is_instance_valid(selected): return
+ var name_edit=LineEdit.new()
+ name_edit.text=selected.name
+ name_edit.text_submitted.connect(func(v): selected.name=v; _refresh_explorer())
+ col.add_child(name_edit)
+ _button(col,"Position: "+str(selected.position),func(): _status("Use Move tool to position"))
+ _button(col,"Anchored: "+str(selected.get_meta("anchored",true)),_anchor)
+ _button(col,"Collision: "+str(selected.get_meta("collision",true)),_collision)
+ _button(col,"Delete",_delete)
 
-func _panel_style(color: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 7
-	style.content_margin_bottom = 7
-	return style
+func _hit(pos:Vector2)->Dictionary:
+ var from=camera.project_ray_origin(pos)
+ return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,from+camera.project_ray_normal(pos)*1000))
 
-func _add_tool(parent: HBoxContainer, name: String) -> void:
-	var button := Button.new()
-	button.text = name
-	button.toggle_mode = true
-	button.custom_minimum_size = Vector2(68, 38)
-	button.pressed.connect(_set_tool.bind(name))
-	parent.add_child(button)
-	tool_buttons[name] = button
+func _unhandled_input(e):
+ if e is InputEventMouseButton:
+  if e.button_index==MOUSE_BUTTON_RIGHT: orbit=e.pressed
+  elif e.button_index==MOUSE_BUTTON_MIDDLE: pan=e.pressed
+  elif e.button_index==MOUSE_BUTTON_WHEEL_UP and e.pressed: distance=max(2.0,distance*.88); _camera()
+  elif e.button_index==MOUSE_BUTTON_WHEEL_DOWN and e.pressed: distance=min(300.0,distance*1.13); _camera()
+  elif e.button_index==MOUSE_BUTTON_LEFT and e.pressed and not orbit and not pan: _click(e.position)
+ if e is InputEventMouseMotion:
+  if orbit:
+   yaw-=e.relative.x*.005
+   pitch=clamp(pitch-e.relative.y*.005,deg_to_rad(-85),deg_to_rad(-5))
+   _camera()
+  elif pan:
+   pivot+=(-camera.global_basis.x*e.relative.x+camera.global_basis.y*e.relative.y)*distance*.0018
+   _camera()
+ if e is InputEventKey and e.pressed and not e.echo: _hotkey(e)
 
-func _add_action(parent: HBoxContainer, label: String, callback: Callable) -> void:
-	var button := Button.new()
-	button.text = label
-	button.custom_minimum_size = Vector2(42, 36)
-	button.pressed.connect(callback)
-	parent.add_child(button)
+func _camera():
+ var dir=Vector3(cos(pitch)*sin(yaw),-sin(pitch),cos(pitch)*cos(yaw))
+ camera.global_position=pivot+dir*distance
+ camera.look_at(pivot,Vector3.UP)
 
-func _set_tool(name: String) -> void:
-	tool = name
-	_update_tool_buttons()
-	_set_status(name + " tool selected.")
+func _process(_dt):
+ var move=Vector3.ZERO
+ if Input.is_key_pressed(KEY_W): move-=camera.global_basis.z
+ if Input.is_key_pressed(KEY_S): move+=camera.global_basis.z
+ if Input.is_key_pressed(KEY_A): move-=camera.global_basis.x
+ if Input.is_key_pressed(KEY_D): move+=camera.global_basis.x
+ if Input.is_key_pressed(KEY_E): move+=Vector3.UP
+ if Input.is_key_pressed(KEY_Q): move-=Vector3.UP
+ if move.length()>0: pivot+=move.normalized()*.18; _camera()
 
-func _update_tool_buttons() -> void:
-	for name in tool_buttons:
-		tool_buttons[name].button_pressed = name == tool
+func _hotkey(e:InputEventKey):
+ if e.shift_pressed:
+  match e.keycode:
+   KEY_Z: _undo()
+   KEY_Y: _redo()
+   KEY_X: _delete()
+   KEY_C: _clone()
+   KEY_P: _export()
+   KEY_H: _toggle_explorer()
+  return
+ var keys={KEY_Z:"Move",KEY_X:"Resize",KEY_C:"Rotate",KEY_V:"Paint",KEY_B:"Surface",KEY_N:"Material",KEY_M:"Anchor",KEY_K:"Collision",KEY_J:"New Part",KEY_H:"Mesh",KEY_G:"Texture",KEY_F:"Weld",KEY_U:"Lighting",KEY_P:"Decorate"}
+ if keys.has(e.keycode): _set_tool(keys[e.keycode])
 
-func _set_status(message: String) -> void:
-	if is_instance_valid(status_label):
-		status_label.text = message
+func _click(pos:Vector2):
+ var h=_hit(pos)
+ if h.is_empty(): _select(null); return
+ var obj=h.collider
+ if parts.has(obj):
+  _select(obj)
+  match active_tool:
+   "Delete": _delete()
+   "Clone": _clone()
+   "Paint": _paint(color)
+   "Anchor": _anchor()
+   "Collision": _collision()
+   "Resize": _transform("Resize")
+   "Rotate": _transform("Rotate")
+   "New Part": _new_part()
+   _: _status("Selected "+obj.name)
+ elif active_tool=="New Part": _new_part()
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+func _transform(kind:String):
+ if not is_instance_valid(selected): _status("Select a part first"); return
+ var a=Vector3.RIGHT if axis=="X" else (Vector3.UP if axis=="Y" else Vector3.BACK)
+ if kind=="Move": selected.position=_snap(selected.position+a*amount)
+ elif kind=="Rotate": selected.rotate(a,deg_to_rad(amount))
+ elif kind=="Resize":
+  var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
+  if mesh and mesh.mesh is BoxMesh: (mesh.mesh as BoxMesh).size+=a*amount
+  var cs=selected.get_node_or_null("Collision") as CollisionShape3D
+  if cs and cs.shape is BoxShape3D: (cs.shape as BoxShape3D).size+=a*amount
+ _save_history()
+ _inspector_contents()
+ _status(kind+" applied")
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if event.pressed else Input.MOUSE_MODE_VISIBLE
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			camera.position += -camera.global_basis.z * 1.5
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			camera.position += camera.global_basis.z * 1.5
-		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			_handle_click(event.position)
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * LOOK_SENSITIVITY)
-		camera.rotate_x(-event.relative.y * LOOK_SENSITIVITY)
-		camera.rotation.x = clamp(camera.rotation.x, deg_to_rad(-85), deg_to_rad(85))
+func _paint(c:Color):
+ color=c
+ if not is_instance_valid(selected): _status("Color selected"); return
+ var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
+ if mesh:
+  var m=StandardMaterial3D.new()
+  m.albedo_color=c
+  mesh.material_override=m
+ _save_history()
+ _status("Paint applied")
 
-func _process(delta: float) -> void:
-	var direction := Vector3.ZERO
-	if Input.is_key_pressed(KEY_W): direction += -global_basis.z
-	if Input.is_key_pressed(KEY_S): direction += global_basis.z
-	if Input.is_key_pressed(KEY_D): direction += global_basis.x
-	if Input.is_key_pressed(KEY_A): direction -= global_basis.x
-	if Input.is_key_pressed(KEY_E): direction += Vector3.UP
-	if Input.is_key_pressed(KEY_Q): direction -= Vector3.UP
-	if direction.length() > 0:
-		global_position += direction.normalized() * 14.0 * delta
+func _anchor():
+ if not is_instance_valid(selected): return
+ selected.set_meta("anchored",not bool(selected.get_meta("anchored",true)))
+ _save_history()
+ _inspector_contents()
+ _status("Anchored: "+str(selected.get_meta("anchored")))
 
-func _ray_hit(screen_pos: Vector2) -> Dictionary:
-	var origin := camera.project_ray_origin(screen_pos)
-	var end := origin + camera.project_ray_normal(screen_pos) * 1000.0
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, end))
+func _collision():
+ if not is_instance_valid(selected): return
+ var enabled=not bool(selected.get_meta("collision",true))
+ selected.set_meta("collision",enabled)
+ var cs=selected.get_node_or_null("Collision") as CollisionShape3D
+ if cs: cs.disabled=not enabled
+ _save_history()
+ _inspector_contents()
 
-func _handle_click(screen_pos: Vector2) -> void:
-	var hit := _ray_hit(screen_pos)
-	if hit.is_empty():
-		return
-	var collider = hit.collider
-	if collider is RigidBody3D:
-		selected = collider
-		match tool:
-			"Delete": _delete_selected()
-			"Clone": _clone_selected()
-			"Paint": _paint_selected()
-			"Anchor": _toggle_anchor_selected()
-			"Collision": _toggle_collision_selected()
-			"Move":
-				move_target = selected
-				_set_status("Move: click the destination on the baseplate.")
-			"Resize": _resize_selected(1.25)
-			"Rotate": _rotate_selected(15.0)
-			_: _set_status("Part selected.")
-	elif tool == "Move" and is_instance_valid(move_target):
-		move_target.freeze = true
-		move_target.global_position = _snap(hit.position + Vector3.UP * float(move_target.get_meta("half_height", 0.5)))
-		move_target = null
-		_set_status("Part moved.")
-	elif tool == "Select":
-		_create_part_at(hit.position)
+func _material(kind:String):
+ if not is_instance_valid(selected): return
+ var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
+ if not mesh: return
+ var m=StandardMaterial3D.new()
+ m.albedo_color=color
+ match kind:
+  "Metallic": m.metallic=.85; m.roughness=.2
+  "Rough": m.roughness=1
+  "Glass": m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a=.4
+  "Emissive": m.emission_enabled=true; m.emission=color
+ mesh.material_override=m
+ _save_history()
 
-func _create_part_in_front() -> void:
-	var p := camera.global_position - camera.global_basis.z * 12.0
-	_create_part_at(Vector3(p.x, 0, p.z))
+func _mesh(kind:String):
+ if not is_instance_valid(selected): return
+ var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
+ if not mesh: return
+ match kind:
+  "Sphere": mesh.mesh=SphereMesh.new()
+  "Cylinder": mesh.mesh=CylinderMesh.new()
+  "Capsule": mesh.mesh=CapsuleMesh.new()
+  "Torus": mesh.mesh=TorusMesh.new()
+  _: mesh.mesh=BoxMesh.new()
+ selected.set_meta("shape",kind)
+ _save_history()
 
-func _create_part_at(point: Vector3) -> void:
-	var body := RigidBody3D.new()
-	body.name = "Part"
-	body.freeze = true
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	mesh.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = colors[palette_index % colors.size()]
-	mesh.material_override = material
-	body.add_child(mesh)
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3.ONE
-	collision.shape = shape
-	body.add_child(collision)
-	body.set_meta("half_height", 0.5)
-	body.position = _snap(point + Vector3.UP * 0.5)
-	add_child(body)
-	parts.append(body)
-	selected = body
-	_set_status("Created part · %d total" % parts.size())
+func _surface(smooth:bool):
+ if not is_instance_valid(selected): return
+ var mesh=selected.get_node_or_null("Geometry") as MeshInstance3D
+ if mesh and mesh.mesh is PrimitiveMesh: (mesh.mesh as PrimitiveMesh).add_uv2=smooth
+ _save_history()
 
-func _snap(p: Vector3) -> Vector3:
-	return Vector3(round(p.x), round(p.y), round(p.z))
+func _light():
+ if not is_instance_valid(selected): return
+ if selected.get_node_or_null("F3XPointLight"): return
+ var l=OmniLight3D.new()
+ l.name="F3XPointLight"
+ l.position=Vector3(0,1,0)
+ selected.add_child(l)
+ _save_history()
 
-func _delete_selected() -> void:
-	if is_instance_valid(selected):
-		parts.erase(selected)
-		selected.queue_free()
-		selected = null
-		_set_status("Part deleted.")
+func _particles():
+ if not is_instance_valid(selected): return
+ var p=GPUParticles3D.new()
+ p.name="F3XDecorativeParticles"
+ p.amount=24
+ p.lifetime=1.5
+ selected.add_child(p)
+ _save_history()
 
-func _clone_selected() -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	var p := selected.global_position + Vector3(2, 0, 0)
-	var c: Color = selected.get_child(0).material_override.albedo_color
-	_create_part_at(p - Vector3.UP * 0.5)
-	selected.get_child(0).material_override.albedo_color = c
-	_set_status("Part cloned.")
+func _delete():
+ if not is_instance_valid(selected): return
+ parts.erase(selected)
+ selected.queue_free()
+ selected=null
+ inspector.visible=false
+ _save_history()
+ _refresh_explorer()
+ _status("Deleted part")
 
-func _paint_selected() -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	palette_index = (palette_index + 1) % colors.size()
-	selected.get_child(0).material_override.albedo_color = colors[palette_index]
-	_set_status("Part color changed.")
+func _clone():
+ if not is_instance_valid(selected): _status("Select a part first"); return
+ var data=_part_data(selected)
+ data["position"]=[selected.position.x+2,selected.position.y,selected.position.z]
+ var p=_part_from_data(data)
+ add_child(p)
+ parts.append(p)
+ _select(p)
+ _save_history()
+ _status("Cloned part")
 
-func _resize_selected(factor: float) -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	var mesh: MeshInstance3D = selected.get_child(0)
-	var collision: CollisionShape3D = selected.get_child(1)
-	var size: Vector3 = (mesh.mesh as BoxMesh).size * factor
-	size = size.clamp(Vector3(0.25, 0.25, 0.25), Vector3(32, 32, 32))
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
-	var shape := BoxShape3D.new()
-	shape.size = size
-	collision.shape = shape
-	selected.set_meta("half_height", size.y * 0.5)
-	_set_status("Part resized.")
+func _part_data(p:Node3D)->Dictionary:
+ var mesh=p.get_node_or_null("Geometry") as MeshInstance3D
+ var c=Color("#d8e1e8")
+ if mesh and mesh.material_override is StandardMaterial3D: c=(mesh.material_override as StandardMaterial3D).albedo_color
+ var shape=str(p.get_meta("shape","Block"))
+ if mesh and mesh.mesh is SphereMesh: shape="Sphere"
+ elif mesh and mesh.mesh is CylinderMesh: shape="Cylinder"
+ return {"name":p.name,"position":[p.position.x,p.position.y,p.position.z],"rotation":[p.rotation.x,p.rotation.y,p.rotation.z],"scale":[p.scale.x,p.scale.y,p.scale.z],"shape":shape,"color":c.to_html(true),"anchored":bool(p.get_meta("anchored",true)),"collision":bool(p.get_meta("collision",true))}
 
-func _rotate_selected(degrees: float) -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	selected.rotate_y(deg_to_rad(degrees))
-	_set_status("Part rotated.")
+func _part_from_data(d:Dictionary)->Node3D:
+ var p=StaticBody3D.new()
+ p.name=str(d.get("name","Part"))
+ var mesh=MeshInstance3D.new()
+ mesh.name="Geometry"
+ match str(d.get("shape","Block")):
+  "Sphere": mesh.mesh=SphereMesh.new()
+  "Cylinder": mesh.mesh=CylinderMesh.new()
+  _: mesh.mesh=BoxMesh.new()
+ var m=StandardMaterial3D.new()
+ m.albedo_color=Color(str(d.get("color","#d8e1e8")))
+ mesh.material_override=m
+ p.add_child(mesh)
+ var cs=CollisionShape3D.new()
+ cs.name="Collision"
+ var bs=BoxShape3D.new()
+ bs.size=Vector3.ONE
+ cs.shape=bs
+ cs.disabled=not bool(d.get("collision",true))
+ p.add_child(cs)
+ p.position=_vec(d.get("position",[0,.5,0]))
+ p.rotation=_vec(d.get("rotation",[0,0,0]))
+ p.scale=_vec(d.get("scale",[1,1,1]))
+ p.set_meta("shape",str(d.get("shape","Block")))
+ p.set_meta("anchored",bool(d.get("anchored",true)))
+ p.set_meta("collision",bool(d.get("collision",true)))
+ return p
 
-func _clear_parts() -> void:
-	for part in parts:
-		if is_instance_valid(part):
-			part.queue_free()
-	parts.clear()
-	selected = null
-	_set_status("Workspace cleared.")
+func _vec(a:Array)->Vector3: return Vector3(float(a[0]),float(a[1]),float(a[2]))
 
-func _toggle_anchor_selected() -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	selected.freeze = not selected.freeze
-	_set_status("Part " + ("anchored." if selected.freeze else "unanchored."))
+func _workspace()->Dictionary:
+ var items=[]
+ for p in parts:
+  if is_instance_valid(p): items.append(_part_data(p))
+ return {"format":"f3x-godot-workspace","version":1,"items":items}
 
-func _toggle_collision_selected() -> void:
-	if not is_instance_valid(selected):
-		_set_status("Select a part first.")
-		return
-	var shape: CollisionShape3D = selected.get_child(1)
-	shape.disabled = not shape.disabled
-	_set_status("Part collision " + ("off." if shape.disabled else "on."))
+func _save_history():
+ if restoring: return
+ undo_stack.append(_workspace())
+ if undo_stack.size()>80: undo_stack.pop_front()
+ redo_stack.clear()
+
+func _restore(data:Dictionary):
+ restoring=true
+ for p in parts:
+  if is_instance_valid(p): p.queue_free()
+ parts.clear()
+ selected=null
+ for d in data.get("items",[]):
+  if d is Dictionary:
+   var p=_part_from_data(d)
+   add_child(p)
+   parts.append(p)
+ restoring=false
+ inspector.visible=false
+ _refresh_explorer()
+
+func _undo():
+ if undo_stack.size()<2: _status("Nothing to undo"); return
+ redo_stack.append(undo_stack.pop_back())
+ _restore(undo_stack.back())
+ _status("Undo")
+
+func _redo():
+ if redo_stack.is_empty(): _status("Nothing to redo"); return
+ var d=redo_stack.pop_back()
+ undo_stack.append(d)
+ _restore(d)
+ _status("Redo")
+
+func _export():
+ var d=AcceptDialog.new()
+ d.title="Export workspace JSON"
+ d.dialog_text="Godot workspace JSON · not the original Buildverse/F3X serialization."
+ get_child(0).add_child(d)
+ var edit=TextEdit.new()
+ edit.custom_minimum_size=Vector2(560,300)
+ edit.text=JSON.stringify(_workspace(),"  ")
+ d.add_child(edit)
+ var copy=Button.new()
+ copy.text="Copy JSON"
+ copy.pressed.connect(func(): DisplayServer.clipboard_set(edit.text); _status("JSON copied"))
+ d.add_child(copy)
+ d.popup_centered(Vector2i(600,430))
+
+func _import():
+ var d=AcceptDialog.new()
+ d.title="Import workspace JSON"
+ d.dialog_text="Paste a Godot workspace JSON document. F3X and Buildverse serializers are distinct formats."
+ get_child(0).add_child(d)
+ var edit=TextEdit.new()
+ edit.custom_minimum_size=Vector2(560,300)
+ d.add_child(edit)
+ var load=Button.new()
+ load.text="Import"
+ load.pressed.connect(func():
+  var parsed=JSON.parse_string(edit.text)
+  if parsed is Dictionary and parsed.get("format","")=="f3x-godot-workspace":
+   _restore(parsed); _save_history(); _status("Workspace imported")
+  else: _status("Unsupported JSON format")
+  d.queue_free())
+ d.add_child(load)
+ d.popup_centered(Vector2i(600,430))
+
+func _toggle_explorer():
+ if is_instance_valid(explorer):
+  explorer.visible=not explorer.visible
+  _refresh_explorer()
+  return
+ explorer=PanelContainer.new()
+ explorer.position=Vector2(16,70)
+ explorer.custom_minimum_size=Vector2(245,340)
+ explorer.add_theme_stylebox_override("panel",_style(Color("#202630")))
+ get_child(0).add_child(explorer)
+ _refresh_explorer()
+
+func _refresh_explorer():
+ if not is_instance_valid(explorer): return
+ for c in explorer.get_children(): c.queue_free()
+ var col=VBoxContainer.new()
+ explorer.add_child(col)
+ var head=HBoxContainer.new()
+ col.add_child(head)
+ var title=Label.new()
+ title.text="Explorer"
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ head.add_child(title)
+ var close=Button.new()
+ close.text="×"
+ close.pressed.connect(func(): explorer.queue_free())
+ head.add_child(close)
+ var list=ItemList.new()
+ list.custom_minimum_size=Vector2(220,265)
+ list.add_item("Workspace")
+ for p in parts:
+  if is_instance_valid(p): list.add_item("  "+p.name)
+ list.item_selected.connect(_explorer_select)
+ col.add_child(list)
+ _button(col,"Import JSON",_import)
+ _button(col,"Properties",func(): inspector.visible=true)
+
+func _explorer_select(i:int):
+ if i>0 and i-1<parts.size(): _select(parts[i-1])
+
+func _help():
+ var d=AcceptDialog.new()
+ d.title="Building Tools by F3X"
+ d.dialog_text="Z Move · X Resize · C Rotate · V Paint · B Surface · N Material · M Anchor · K Collision · J New Part · H Mesh · G Texture · F Weld · U Lighting · P Decorate\nShift-Z Undo · Shift-Y Redo · Shift-X Delete · Shift-P Export · Shift-C Clone · Shift-H Explorer\nRight mouse orbit · Middle mouse pan · Wheel zoom · WASD/QE move camera."
+ get_child(0).add_child(d)
+ d.popup_centered(Vector2i(560,300))
