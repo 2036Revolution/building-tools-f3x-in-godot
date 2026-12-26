@@ -40,11 +40,12 @@ jobs:
           set -euo pipefail
           VERSION="4.8-stable"
           curl -fsSL "https://github.com/godotengine/godot/releases/download/${VERSION}/Godot_v4.8-stable_export_templates.tpz" -o /tmp/templates.tpz
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.8.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$TEMPLATE_DIR"
           unzip -q /tmp/templates.tpz -d /tmp/templates
-          TEMPLATE="$(find /tmp/templates -type f -name 'web_nothreads.zip' -print -quit)"
+          TEMPLATE="$(find /tmp/templates -type f -name 'web_nothreads_release.zip' -print -quit)"
           test -n "$TEMPLATE"
-          cp "$TEMPLATE" "$HOME/.local/share/godot/export_templates/${VERSION}/web_nothreads.zip"
+          cp "$TEMPLATE" "$TEMPLATE_DIR/web_nothreads_release.zip"
 
       - name: Validate project
         run: |
