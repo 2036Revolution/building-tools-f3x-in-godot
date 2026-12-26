@@ -47,3 +47,31 @@ jobs:
       - name: Explain empty repository
         if: hashFiles('project.godot') == ''
         run: echo "Godot is installed and ready. Add a Godot project (project.godot) to enable project validation."
+
+  browser-editor:
+    name: Build Babylon browser editor
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-editor/package.json
+      - name: Install editor dependencies
+        working-directory: web-editor
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
+        working-directory: web-editor
+        run: node --check src/main.js
+      - name: Build editor
+        working-directory: web-editor
+        run: npm run build
+      - name: Verify output
+        working-directory: web-editor
+        run: |
+          test -s dist/index.html
+          test -n "$(find dist/assets -maxdepth 1 -type f -name '*.js' -print -quit)"
+          test -n "$(find dist/assets -maxdepth 1 -type f -name '*.css' -print -quit)"
