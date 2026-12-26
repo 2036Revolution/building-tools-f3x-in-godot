@@ -1,23 +1,34 @@
-# Building Tools F3X in Godot
+# F3X Building Tools for Godot
 
-This repository is for the Godot version of Building Tools F3X.
+A browser-playable Godot 4.8 prototype of a Roblox-style building workspace.
 
-## GitHub-hosted Godot environment
+## Play
 
-GitHub Actions automatically downloads and caches the official **Godot 4.8 stable** Linux editor whenever the workflow runs. It runs Godot in headless mode, so no local Godot installation or Mac processing is required for CI checks.
+The GitHub Pages workflow builds and deploys the web export from the `main` branch:
+https://2036revolution.github.io/building-tools-f3x-in-godot/
 
-The workflow runs on pushes, pull requests, and manual dispatch:
+## Current prototype
 
-- Verifies the Godot executable and version.
-- Imports the project when a `project.godot` file is present.
-- Keeps the downloaded Godot executable in the GitHub Actions cache between compatible runs.
+- 3D baseplate and free camera (no avatar).
+- F3X-style toolbar opens by default.
+- Create, select, move, resize, rotate, paint, clone, and delete primitive parts.
+- Buildverse Plugin Version toggle is enabled by default (the external plugin connection is not wired up yet).
+- Four available F3X image assets are bundled under `assets/f3x/`.
 
-## Current status
+## Controls
 
-The repository was empty when this CI setup was added. Add the Godot project files, including `project.godot`, to enable automatic project import and validation.
+- WASD: move camera.
+- Q / E: descend / ascend.
+- Hold right mouse button and move: look around.
+- Mouse wheel: zoom.
+- Select tool: click the baseplate to create a part.
+- Move tool: click a part, then click its destination.
+- Resize / Rotate / Paint / Clone / Delete: choose the tool and click a part.
 
-## Version
+## Important scope
 
-Godot **4.8 stable** (standard build; GDScript/GDExtension, not the .NET build).
+This is the first playable building-workspace prototype, not yet the original F3X RBXM running unchanged. Luau runtime and Roblox API compatibility are not implemented yet. The Buildverse toggle is currently a UI placeholder. The original F3X model still needs a successful script audit and compatibility port.
 
-Official release: https://github.com/godotengine/godot/releases/tag/4.8-stable
+## Development
+
+Godot 4.8 project. GitHub Actions validates the project and exports/deploys the web build to GitHub Pages.
