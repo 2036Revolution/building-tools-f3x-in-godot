@@ -282,7 +282,7 @@ func _tool_window(n:String):
   "Mesh":
    for m in ["Box","Sphere","Cylinder","Capsule","Torus"]: _button(col,m,_mesh.bind(m))
   "Texture": _button(col,"Texture import",func(): _status("Texture image import still needs an image asset source"))
-  "Weld": _button(col,"Weld selected to next selection",func(): _status("Select two parts to create a fixed joint"))
+  "Weld": _button(col,"Weld selected parts",_weld_selected)
   "Lighting": _button(col,"Add point light",_light)
   "Decorate": _button(col,"Add sparkle particles",_particles)
 
@@ -312,8 +312,9 @@ func _axis(a:String,row:HBoxContainer):
  for b in row.get_children(): b.button_pressed=(b.text==a)
 
 func _new_part(shape_name:String="Block"):
- var p=StaticBody3D.new()
+ var p=RigidBody3D.new()
  p.name="Part"
+ p.freeze=true
  var mesh=MeshInstance3D.new()
  mesh.name="Geometry"
  match shape_name:
@@ -504,7 +505,9 @@ func _paint(c:Color):
 
 func _anchor():
  for target in _targets():
-  target.set_meta("anchored",not bool(target.get_meta("anchored",true)))
+  var anchored=not bool(target.get_meta("anchored",true))
+  target.set_meta("anchored",anchored)
+  if target is RigidBody3D: target.freeze=anchored
  _save_history()
  _inspector_contents()
  _status("Anchored: "+str(selected.get_meta("anchored")))
@@ -557,6 +560,28 @@ func _surface(smooth:bool):
    if material:
     material.roughness=0.35 if smooth else 1.0
  _save_history()
+
+func _weld_selected():
+ var targets=_targets()
+ if targets.size()!=2:
+  _status("Select exactly two parts with Shift-click")
+  return
+ var joint=Generic6DOFJoint3D.new()
+ joint.name="F3XWeld"
+ add_child(joint)
+ joint.global_position=(targets[0].global_position+targets[1].global_position)*0.5
+ joint.node_a=joint.get_path_to(targets[0])
+ joint.node_b=joint.get_path_to(targets[1])
+ for axis_name in ["x","y","z"]:
+  joint.set("linear_limit_"+axis_name+"/enabled",true)
+  joint.set("linear_limit_"+axis_name+"/lower_distance",0.0)
+  joint.set("linear_limit_"+axis_name+"/upper_distance",0.0)
+  joint.set("angular_limit_"+axis_name+"/enabled",true)
+  joint.set("angular_limit_"+axis_name+"/lower_angle",0.0)
+  joint.set("angular_limit_"+axis_name+"/upper_angle",0.0)
+ joint.exclude_nodes_from_collision=true
+ _save_history()
+ _status("Weld created")
 
 func _light():
  for target in _targets():
@@ -621,7 +646,7 @@ func _part_data(p:Node3D)->Dictionary:
  return {"name":p.name,"position":[p.position.x,p.position.y,p.position.z],"rotation":[p.rotation.x,p.rotation.y,p.rotation.z],"scale":[p.scale.x,p.scale.y,p.scale.z],"shape":shape,"color":c.to_html(true),"anchored":bool(p.get_meta("anchored",true)),"collision":bool(p.get_meta("collision",true))}
 
 func _part_from_data(d:Dictionary)->Node3D:
- var p=StaticBody3D.new()
+ var p=RigidBody3D.new()
  p.name=str(d.get("name","Part"))
  var mesh=MeshInstance3D.new()
  mesh.name="Geometry"
@@ -645,6 +670,7 @@ func _part_from_data(d:Dictionary)->Node3D:
  p.scale=_vec(d.get("scale",[1,1,1]))
  p.set_meta("shape",str(d.get("shape","Block")))
  p.set_meta("anchored",bool(d.get("anchored",true)))
+ p.freeze=bool(d.get("anchored",true))
  p.set_meta("collision",bool(d.get("collision",true)))
  return p
 
