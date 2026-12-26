@@ -41,7 +41,6 @@ export function look(dx, dy) {
   view.yaw -= dx * 0.005; view.pitch = Math.max(-1.5, Math.min(1.5, view.pitch + dy * 0.005));
   const c = Math.cos(view.pitch);
   view.target.copyFrom(at).subtractInPlace(new Vector3(c * Math.sin(view.yaw), Math.sin(view.pitch), c * Math.cos(view.yaw)).scale(view.dist)); placeCamera();
-updateDaylight();
 }
 // Roblox Studio's scroll: fly toward whatever is under the pointer.
 export function dolly(x, y, studs) { view.target.addInPlace(rayAt(x, y).direction.scale(studs)); placeCamera(); }
@@ -444,4 +443,5 @@ export async function startPhysics() {
   // The editable Baseplate is a normal workspace part; syncBody supplies its static collider.
 }
 placeCamera();
+updateDaylight();
 
