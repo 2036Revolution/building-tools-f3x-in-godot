@@ -64,8 +64,12 @@ jobs:
           "$GODOT" --headless --path . --editor --quit
 
       - name: Runtime smoke test
+        shell: bash
         run: |
-          "$GODOT" --headless --path . --quit-after 3
+          set -euo pipefail
+          "$GODOT" --headless --path . --quit-after 3 2>&1 | tee /tmp/smoke.log
+          # Godot exits 0 even when a script fails to load, so check the log.
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then exit 1; fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

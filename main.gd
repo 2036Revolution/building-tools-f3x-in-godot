@@ -236,9 +236,12 @@ func _update_action_buttons():
    button.icon=_asset_texture(str(item["active"]))
    button.modulate=Color(1,1,1,1 if active else .5)
 
+func _update_tool_buttons():
+ for k in tool_buttons: tool_buttons[k].button_pressed=(k==active_tool)
+
 func _set_tool(n:String):
  active_tool=n
- for k in tool_buttons: tool_buttons[k].button_pressed=(k==n)
+ _update_tool_buttons()
  _tool_window(n)
  _status(n+" tool selected")
 
@@ -476,7 +479,9 @@ func _hotkey(e:InputEventKey):
 
 func _click(pos:Vector2):
  var h=_hit(pos)
- if h.is_empty():\n  if not Input.is_key_pressed(KEY_SHIFT): _select(null)\n  return
+ if h.is_empty():
+  if not Input.is_key_pressed(KEY_SHIFT): _select(null)
+  return
  var obj=h.collider
  if parts.has(obj):
   _select(obj)
