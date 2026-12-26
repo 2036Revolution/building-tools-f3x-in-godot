@@ -281,7 +281,7 @@ func _tool_window(n:String):
    _button(col,"Flat surface",_surface.bind(false))
   "Mesh":
    for m in ["Box","Sphere","Cylinder","Capsule","Torus"]: _button(col,m,_mesh.bind(m))
-  "Texture": _button(col,"Texture import",func(): _status("Texture image import still needs an image asset source"))
+  "Texture": _button(col,"Choose image texture",_choose_texture)
   "Weld": _button(col,"Weld selected parts",_weld_selected)
   "Lighting": _button(col,"Add point light",_light)
   "Decorate": _button(col,"Add sparkle particles",_particles)
@@ -320,7 +320,7 @@ func _new_part(shape_name:String="Block"):
  match shape_name:
   "Sphere": mesh.mesh=SphereMesh.new()
   "Cylinder": mesh.mesh=CylinderMesh.new()
-  "Wedge": mesh.mesh=BoxMesh.new()
+  "Wedge": mesh.mesh=PrismMesh.new()
   _: mesh.mesh=BoxMesh.new()
  var m=StandardMaterial3D.new()
  m.albedo_color=color
@@ -561,6 +561,34 @@ func _surface(smooth:bool):
     material.roughness=0.35 if smooth else 1.0
  _save_history()
 
+func _choose_texture():
+ var dialog=FileDialog.new()
+ dialog.title="Choose a texture image"
+ dialog.file_mode=FileDialog.FILE_MODE_OPEN_FILE
+ dialog.access=FileDialog.ACCESS_FILESYSTEM
+ dialog.filters=PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Image files"])
+ dialog.file_selected.connect(_apply_texture_file)
+ ui_layer.add_child(dialog)
+ dialog.popup_centered(Vector2i(720,520))
+
+func _apply_texture_file(path:String):
+ var image=Image.load_from_file(path)
+ if image==null or image.is_empty():
+  _status("Could not read selected image")
+  return
+ var texture=ImageTexture.create_from_image(image)
+ for target in _targets():
+  var mesh=target.get_node_or_null("Geometry") as MeshInstance3D
+  if not mesh: continue
+  var material=mesh.material_override as StandardMaterial3D
+  if material==null:
+   material=StandardMaterial3D.new()
+   material.albedo_color=color
+  material.albedo_texture=texture
+  mesh.material_override=material
+ _save_history()
+ _status("Texture applied")
+
 func _weld_selected():
  var targets=_targets()
  if targets.size()!=2:
@@ -599,6 +627,17 @@ func _particles():
   p.name="F3XDecorativeParticles"
   p.amount=24
   p.lifetime=1.5
+  var process=ParticleProcessMaterial.new()
+  process.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+  process.emission_sphere_radius=.35
+  process.initial_velocity_min=.4
+  process.initial_velocity_max=1.2
+  process.gravity=Vector3(0,.4,0)
+  p.process_material=process
+  var particle_mesh=SphereMesh.new()
+  particle_mesh.radius=.05
+  particle_mesh.height=.1
+  p.draw_pass_1=particle_mesh
   target.add_child(p)
  _save_history()
 
@@ -653,6 +692,7 @@ func _part_from_data(d:Dictionary)->Node3D:
  match str(d.get("shape","Block")):
   "Sphere": mesh.mesh=SphereMesh.new()
   "Cylinder": mesh.mesh=CylinderMesh.new()
+  "Wedge": mesh.mesh=PrismMesh.new()
   _: mesh.mesh=BoxMesh.new()
  var m=StandardMaterial3D.new()
  m.albedo_color=Color(str(d.get("color","#d8e1e8")))
@@ -822,6 +862,6 @@ func _ungroup_selected():
 func _help():
  var d=AcceptDialog.new()
  d.title="Building Tools by F3X"
- d.dialog_text="Z Move · X Resize · C Rotate · V Paint · B Surface · N Material · M Anchor · K Collision · J New Part · H Mesh · G Texture · F Weld · U Lighting · P Decorate\nShift-Z Undo · Shift-Y Redo · Shift-X Delete · Shift-P Export · Shift-C Clone · Shift-H Explorer\nRight mouse orbit · Middle mouse pan · Wheel zoom · WASD/QE move camera."
+ d.dialog_text="Z Move · X Resize · C Rotate · V Paint · B Surface · N Material · M Anchor · K Collision · J New Part · H Mesh · G Texture · F Weld · U Lighting · P Decorate\nShift-Z Undo · Shift-Y Redo · Shift-X Delete · Shift-P Export · Shift-C Clone · Shift-H Explorer · Shift-G Model · Shift-F Folder · Shift-U Ungroup\nRight mouse orbit · Middle mouse pan · Wheel zoom · WASD/QE move camera."
  get_child(0).add_child(d)
  d.popup_centered(Vector2i(560,300))
