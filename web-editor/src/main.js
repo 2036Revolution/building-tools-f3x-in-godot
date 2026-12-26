@@ -2,7 +2,7 @@ import "@fontsource-variable/montserrat/wght.css";
 import "./style.css";
 import { closeMenus, h, img, manualWindow, notify } from "./gui.js";
 import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
-import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
+import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, play, readPhysics, redo, redoStack, removeSelection, select, selParts, stop, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
 import { openExport, openImport } from "./export.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
@@ -40,6 +40,11 @@ $("file").onchange = async (e) => {
   try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
 };
 $("import").onclick = () => openImport({ add: (items) => { fromFile({ format: "f3x-browser-workspace", items }, { replace: false }); notify("Imported. Undo removes it."); } });
+$("play").onclick = () => {
+  if (S.playing) { cancelDrag(); if (g?.drag) { g.drag.end(); g = null; } stop(); return; }
+  if (!physicsReady()) { notify("Physics isn't ready yet, or this browser doesn't support it.", "error"); return; }
+  play(); if (!all("part").some((p) => !p.anchored)) notify("Every part is anchored, so nothing will move. Press Stop, then unanchor parts with the Anchor tool (M).");
+};
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
 function exportDialog() {
   if (!S.sel.length) return;
@@ -112,6 +117,8 @@ function outlines() {
 function refresh() {
   toolButtons.forEach((b, t) => { b.classList.toggle("on", t === tool()); b.setAttribute("aria-pressed", t === tool()); });
   for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
+  $("playing").hidden = !S.playing; document.body.classList.toggle("playing", S.playing);
+  $("play").classList.toggle("on", S.playing); $("play").textContent = S.playing ? "■ Stop" : "▶ Play"; $("play").title = S.playing ? "Stop and put everything back" : "Run physics on unanchored parts";
   $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
   tool()?.update?.(); drawExplorer(); drawHud(); outlines();
   clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
@@ -204,7 +211,7 @@ engine.runRenderLoop(() => {
   readPhysics(); updateHandles();
   for (const id of S.sel) { const b = boxOf(id); if (b) moveOutline(id, b); }
   if (++tick % 6 === 0) {
-    if (selParts().some((p) => !p.anchored) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
+    if ((S.playing && selParts().some((p) => !p.anchored)) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
     if (hoverAt && !ptr.size && !dragging()) { const hit = pick(...hoverAt), id = hit?.id && !get(hit.id)?.locked ? targetOf(hit.id) : null; if (id !== hover) { hover = id; refreshHover(); } }
   }
   scene.render();
@@ -220,4 +227,4 @@ if (!restored) {
 use("Move"); resize(); $("loading").remove();
 texturesReady.then(() => sync(all("part").map((p) => p.id)));
 startPhysics().then(() => { sync(all("part").map((p) => p.id)); }).catch((e) => { console.error(e); notify("Physics isn't available in this browser. Building still works.", "error"); });
-window.f3x = { S, get, equip: use, select, fromFile, toFile, selParts, project, V, physicsReady, camera };
+window.f3x = { S, get, equip: use, select, fromFile, toFile, selParts, play, stop, project, V, physicsReady, camera };

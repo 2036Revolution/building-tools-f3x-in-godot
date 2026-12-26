@@ -5,7 +5,7 @@ import { FACES, MATERIALS, Q, V, meshOf, placePart, removePart, syncBody, syncPa
 import { toLink } from "./links.js";
 import { notify } from "./gui.js";
 
-export const S = { items: new Map(), sel: [], focus: null, scope: null, direct: false, multi: false };
+export const S = { items: new Map(), sel: [], focus: null, scope: null, direct: false, multi: false, playing: false };
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 export const emit = () => listeners.forEach((f) => f());
@@ -49,19 +49,38 @@ export const SURFACES = ["Smooth", "Studs", "Inlet", "Weld", "Hinge", "Motor", "
 export const MESHES = ["Block", "Cylinder", "File", "Head", "Sphere", "Wedge"];
 
 /* ---------- drawing data into the world ---------- */
-const held = new Set();
-export function sync(ids) { for (const id of ids) { const i = get(id); if (!i) removePart(id); else if (i.k === "part") { syncPart(i); syncBody(i, held.has(id)); } } refreshWelds(); }
+const held = new Set(), still = (id) => !S.playing || held.has(id); // physics only runs between Play and Stop
+export function sync(ids) { for (const id of ids) { const i = get(id); if (!i) removePart(id); else if (i.k === "part") { syncPart(i); syncBody(i, still(id)); } } refreshWelds(); }
 export const refreshWelds = () => syncWelds(all("weld"));
 export function hold(ids) { ids.forEach((id) => { held.add(id); syncBody(get(id), true); }); }
-export function release(ids) { ids.forEach((id) => { held.delete(id); if (get(id)) syncBody(get(id)); }); refreshWelds(); }
+export function release(ids) { ids.forEach((id) => { held.delete(id); if (get(id)) syncBody(get(id), still(id)); }); refreshWelds(); }
 export function setPose(p, pos, rot) { if (pos) p.pos = pos.asArray(); if (rot) p.rot = rot.asArray(); placePart(p); }
 export function readPhysics() { // parts that fall or get pushed report back where they are
+  if (!S.playing) return;
+  const gone = [];
   for (const p of S.items.values()) {
     if (p.k !== "part" || p.anchored || held.has(p.id)) continue;
     const m = meshOf(p.id); if (!m) continue;
     p.pos = m.position.asArray(); p.rot = m.rotationQuaternion.asArray();
-    if (p.pos[1] < -300) { p.pos = [0, 10, 0]; p.rot = [0, 0, 0, 1]; p.anchored = true; placePart(p); syncBody(p); notify(`${p.name} fell off the baseplate, so it was brought back and anchored.`); emit(); }
+    if (p.pos[1] < -300) gone.push(p.id); // as in Roblox, parts that fall into the void are removed; Stop brings them back
   }
+  if (gone.length) { const ids = [...gone, ...weldsOn(gone)]; ids.forEach((id) => S.items.delete(id)); sync(ids); select(S.sel); }
+}
+
+/* ---------- play and stop ---------- */
+let before = null; // everything as it was when Play was pressed
+export function play() {
+  if (S.playing) return;
+  before = { items: new Map([...S.items].map(([id, i]) => [id, clone(i)])), sel: [...S.sel], focus: S.focus, scope: S.scope, undo: [...undoStack], redo: [...redoStack] };
+  S.playing = true; sync([...S.items.keys()]); emit();
+}
+export function stop() { // like Studio, this also takes back anything built or changed while playing
+  if (!S.playing) return;
+  const b = before, ids = new Set([...S.items.keys(), ...b.items.keys()]);
+  before = null; S.playing = false; held.clear();
+  S.items.clear(); for (const [id, i] of b.items) S.items.set(id, i);
+  undoStack.splice(0, Infinity, ...b.undo); redoStack.splice(0, Infinity, ...b.redo);
+  sync(ids); S.scope = b.scope; select(b.sel, b.focus);
 }
 
 /* ---------- undo ---------- */
@@ -140,12 +159,14 @@ export const boxOf = (id) => { const i = get(id); if (!i) return null; if (i.k =
 
 /* ---------- files ---------- */
 export function toFile(ids) {
-  const keep = ids ? new Set(tree(ids)) : null, items = [...S.items.values()].filter((i) => !keep || (i.k === "weld" ? keep.has(i.a) && keep.has(i.b) : keep.has(i.id))).map(clone);
+  const all = !ids && before ? before.items : S.items; // saving mid-play saves the build, not where things fell
+  const keep = ids ? new Set(tree(ids)) : null, items = [...all.values()].filter((i) => !keep || (i.k === "weld" ? keep.has(i.a) && keep.has(i.b) : keep.has(i.id))).map(clone);
   if (keep) items.forEach((i) => { if (i.parent && !keep.has(i.parent)) i.parent = null; });
   return { format: "f3x-browser-workspace", version: 2, items };
 }
 export function fromFile(f, { replace = true, history = true } = {}) {
   if (f?.format !== "f3x-browser-workspace" || !(Array.isArray(f.items) || Array.isArray(f.parts))) throw new Error("this isn't a workspace file saved from this editor.");
+  stop();
   const MAT = { SmoothPlastic: "Smooth Plastic" };
   const src = f.items || f.parts.map((p) => ({ k: "part", name: p.name, shape: { Sphere: "Ball" }[p.kind] || (p.kind === "Cylinder" ? "Cylinder" : "Normal"), pos: p.position, rot: Quaternion.RotationYawPitchRoll(p.rotation?.[1] || 0, p.rotation?.[0] || 0, p.rotation?.[2] || 0).asArray(), size: (p.scaling || [1, 1, 1]).map((v) => v * 2), color: p.color, material: MAT[p.material] || p.material, anchored: p.anchored, canCollide: p.canCollide }));
   const map = new Map(), made = [];

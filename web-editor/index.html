@@ -30,9 +30,11 @@
       <button id="open">Open</button>
       <button id="save">Save</button>
       <button id="import">Import</button>
+      <button id="play">▶ Play</button>
       <button id="multi" aria-pressed="false">Multi-select</button>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </nav>
+    <div id="playing" role="status" hidden>⚠ Playing: changes made now won't be saved. Stop puts everything back.</div>
     <div id="panels"></div>
     <aside id="explorer" hidden><header>EXPLORER<button id="explorer-close" aria-label="Close explorer"></button></header><div id="explorer-list"></div></aside>
     <div id="dock"></div>

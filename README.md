@@ -22,6 +22,7 @@ The interface is drawn from the original `F3X Tool.rbxm`, so sizes, colors, text
 
 - All 14 tools: Move, Resize, Rotate, Paint, Surface, Material, Anchor, Collision, New Part, Mesh, Texture, Weld, Lighting, Decorate.
 - Original hotkeys, plus undo, redo, clone, delete, grouping and the explorer.
+- Parts stay still while you build. Play runs physics on unanchored parts; Stop puts everything back as it was, including edits made while playing.
 - Works with touch: tap to select, one finger to look around, pinch to zoom, two fingers to pan, and a Multi-select button in place of Shift.
 - Material textures come from [MaximumADHD/Roblox-Materials](https://github.com/MaximumADHD/Roblox-Materials).
 - Pictures and meshes load from direct links (`.png`, `.jpg`, `.webp`; `.glb`, `.gltf`, `.obj`, `.stl`, Roblox `.mesh` up to version 5). The site hosting the file must allow other sites to load it; raw GitHub links do.
