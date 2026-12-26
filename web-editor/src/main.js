@@ -194,7 +194,7 @@ function applyProperties(){
   selected.metadata.materialName=$("prop-material").value;
   selected.metadata.anchored=$("prop-anchored").checked;
   selected.metadata.canCollide=$("prop-collide").checked;
-  setPhysics(selected);refreshInspector();say("Properties updated");
+  setPhysics(selected);configureGizmos();refreshInspector();say("Properties updated");
 }
 function weld(a,b){
   if(!a||!b||a===b)return;
