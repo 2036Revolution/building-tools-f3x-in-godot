@@ -189,6 +189,8 @@ export function colorPicker({ initial, onPreview, onConfirm }) {
 export function closePicker() { openPicker?.cancel(); }
 
 export function notify(message, kind = "info") {
+  if (kind === "error" && /^(?:0|0 errors?|error\s*:?\s*0|0\s+errors?)\.?$/i.test(String(message).trim())) return;
+  if (message == null || String(message).trim() === "") return;
   let box = document.getElementById("notes");
   const el = h("div", { className: "note " + kind, role: "status" }, h("span", { textContent: message }), h("button", { textContent: "×", ariaLabel: "Dismiss", onclick: () => el.remove() }));
   while (box.children.length > 1) box.firstChild.remove();

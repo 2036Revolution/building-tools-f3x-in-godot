@@ -19,12 +19,23 @@
       <button id="open">Open</button>
       <button id="save">Save</button>
       <button id="multi" aria-pressed="false">Multi-select</button>
+      <button id="environment-open" aria-haspopup="dialog" aria-controls="environment">Environment</button>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </nav>
     <div id="panels"></div>
     <aside id="explorer" hidden><header>EXPLORER<button id="explorer-close" aria-label="Close explorer"></button></header><div id="explorer-list"></div></aside>
     <div id="dock"></div>
     <div id="hud"><button id="mode"><i></i></button><div id="crumbs"></div></div>
+    <section id="environment" role="dialog" aria-label="Environment settings" hidden>
+      <header><strong>Environment</strong><button id="environment-close" aria-label="Close">×</button></header>
+      <div class="env-row"><label for="daytime">Time of day</label><output id="daytime-label">14:00</output></div>
+      <input id="daytime" type="range" min="0" max="24" step="0.1" value="14">
+      <label class="env-check"><input id="day-cycle" type="checkbox"> Enable day/night cycle</label>
+      <div class="env-row"><label for="cycle-speed">Cycle speed (game hours/second)</label></div><input id="cycle-speed" type="range" min="0.01" max="1" step="0.01" value="0.08">
+      <h3>Six-sided skybox</h3><p>Set each side with a direct image URL or upload a PNG, JPG or WebP. Unset sides use the default sky.</p>
+      <div id="skybox-faces"><div class="sky-face"><label for="sky-url-Right">Right</label><input id="sky-url-Right" type="url" placeholder="https://…/image.png"><input id="sky-file-Right" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="sky-face"><label for="sky-url-Left">Left</label><input id="sky-url-Left" type="url" placeholder="https://…/image.png"><input id="sky-file-Left" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="sky-face"><label for="sky-url-Top">Top</label><input id="sky-url-Top" type="url" placeholder="https://…/image.png"><input id="sky-file-Top" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="sky-face"><label for="sky-url-Bottom">Bottom</label><input id="sky-url-Bottom" type="url" placeholder="https://…/image.png"><input id="sky-file-Bottom" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="sky-face"><label for="sky-url-Front">Front</label><input id="sky-url-Front" type="url" placeholder="https://…/image.png"><input id="sky-file-Front" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="sky-face"><label for="sky-url-Back">Back</label><input id="sky-url-Back" type="url" placeholder="https://…/image.png"><input id="sky-file-Back" type="file" accept="image/png,image/jpeg,image/webp"></div></div>
+      <button id="skybox-reset" class="env-reset">Reset skybox to default</button>
+    </section>
     <div id="notes" aria-live="polite"></div>
   </div>
   <div id="rect" hidden></div>

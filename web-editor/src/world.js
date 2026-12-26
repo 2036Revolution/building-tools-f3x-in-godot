@@ -1,7 +1,7 @@
 // The 3D side: turns plain part data into meshes, materials, lights, effects and physics bodies.
 import HavokPhysics from "@babylonjs/havok";
 import {
-  Color3, Color4, CreateBox, CreateLineSystem, CreateSphere, DirectionalLight, DynamicTexture, Engine, GlowLayer,
+  Color3, Color4, CreateBox, CreateLineSystem, CreatePlane, CreateSphere, DirectionalLight, DynamicTexture, Engine, GlowLayer,
   HavokPlugin, HemisphericLight, Matrix, Mesh, ParticleSystem, PhysicsBody, PhysicsConstraint, PhysicsConstraintType,
   PhysicsMotionType, PhysicsShapeBox, PhysicsShapeConvexHull, PhysicsShapeCylinder, PhysicsShapeSphere, PointLight, Quaternion,
   Scene, ShadowGenerator, SpotLight, StandardMaterial, TargetCamera, Texture, Vector3, VertexData,
@@ -41,6 +41,7 @@ export function look(dx, dy) {
   view.yaw -= dx * 0.005; view.pitch = Math.max(-1.5, Math.min(1.5, view.pitch + dy * 0.005));
   const c = Math.cos(view.pitch);
   view.target.copyFrom(at).subtractInPlace(new Vector3(c * Math.sin(view.yaw), Math.sin(view.pitch), c * Math.cos(view.yaw)).scale(view.dist)); placeCamera();
+updateDaylight();
 }
 // Roblox Studio's scroll: fly toward whatever is under the pointer.
 export function dolly(x, y, studs) { view.target.addInPlace(rayAt(x, y).direction.scale(studs)); placeCamera(); }
@@ -76,11 +77,42 @@ const sky = (mode, flip) => {
 };
 const mirrors = new Map();
 const mirror = (level) => { const k = Math.round(level * 20) / 20; if (!mirrors.has(k)) mirrors.set(k, Object.assign(sky(Texture.EQUIRECTANGULAR_MODE), { level: k * 0.8 })); return mirrors.get(k); };
-{
-  const dome = CreateSphere("sky", { diameter: 3000, segments: 16, sideOrientation: Mesh.DOUBLESIDE }, scene), m = new StandardMaterial("sky", scene);
-  m.disableLighting = true; m.emissiveTexture = sky(Texture.EXPLICIT_MODE, true); m.diffuseColor = m.specularColor = Color3.Black(); m.fogEnabled = false;
-  dome.material = m; dome.isPickable = false; dome.infiniteDistance = true;
+const dome = CreateSphere("sky", { diameter: 3000, segments: 16, sideOrientation: Mesh.DOUBLESIDE }, scene);
+const skyMaterial = new StandardMaterial("sky", scene), defaultSkyTexture = sky(Texture.EXPLICIT_MODE, true);
+skyMaterial.disableLighting = true; skyMaterial.emissiveTexture = defaultSkyTexture; skyMaterial.diffuseColor = skyMaterial.specularColor = Color3.Black(); skyMaterial.fogEnabled = false;
+dome.material = skyMaterial; dome.isPickable = false; dome.infiniteDistance = true;
+const skyFaces = {
+  Right: [[1,0,0],[0,Math.PI/2,0]], Left: [[-1,0,0],[0,-Math.PI/2,0]],
+  Top: [[0,1,0],[-Math.PI/2,0,0]], Bottom: [[0,-1,0],[Math.PI/2,0,0]],
+  Front: [[0,0,-1],[0,Math.PI,0]], Back: [[0,0,1],[0,0,0]],
+};
+const skyPlanes = new Map();
+for (const [face,[direction,rotation]] of Object.entries(skyFaces)) {
+  const plane=CreatePlane("sky "+face,{size:3000,sideOrientation:Mesh.DOUBLESIDE},scene), material=new StandardMaterial("sky material "+face,scene);
+  plane.rotation.set(...rotation); plane.isPickable=false; plane.setEnabled(false);
+  material.disableLighting=true; material.backFaceCulling=false; material.diffuseColor=Color3.Black(); material.specularColor=Color3.Black(); plane.material=material;
+  skyPlanes.set(face,{plane,material,texture:null,direction:V(direction)});
 }
+scene.onBeforeRenderObservable.add(()=>{for(const entry of skyPlanes.values())entry.plane.position.copyFrom(camera.position).addInPlace(entry.direction.scale(1450));});
+let daytime=14,cycleEnabled=false,cycleSpeed=0.08;
+function updateDaylight(){
+  const h=((daytime%24)+24)%24, altitude=Math.sin((h-6)*Math.PI/12), daylight=Math.max(0,altitude), az=(h-6)*Math.PI/12;
+  sun.direction=new Vector3(-Math.cos(az)*0.65,-Math.max(0.08,daylight),-Math.sin(az)*0.65).normalize();
+  sun.position.copyFrom(sun.direction).scaleInPlace(-180); sun.intensity=0.04+daylight*0.78; hemi.intensity=0.12+daylight*0.62;
+  const c=Color3.Lerp(new Color3(0.035,0.055,0.11),new Color3(0.62,0.76,0.93),Math.max(0.12,daylight)); scene.clearColor=new Color4(c.r,c.g,c.b,1);
+  const ctx=defaultSkyTexture.getContext(),g=ctx.createLinearGradient(0,0,0,256),night=h<5.5||h>19.5,twilight=Math.abs(h-6)<2||Math.abs(h-18)<2;
+  g.addColorStop(0,night?"#071326":twilight?"#b87865":"#3f7fd0");g.addColorStop(.42,night?"#182b48":twilight?"#e5a27e":"#a9cdf0");g.addColorStop(.5,night?"#34465b":"#dcebf8");g.addColorStop(.54,"#8f9aa5");g.addColorStop(1,"#5a636c");
+  ctx.clearRect(0,0,64,256);ctx.fillStyle=g;ctx.fillRect(0,0,64,256);defaultSkyTexture.update();
+}
+export function setDaytime(hour){daytime=Math.max(0,Math.min(24,Number(hour)||0));updateDaylight();}
+export function setDayCycle(enabled,speed=cycleSpeed){cycleEnabled=!!enabled;cycleSpeed=Math.max(.001,Math.min(1,Number(speed)||.08));}
+export function advanceEnvironment(dt){if(cycleEnabled){daytime=(daytime+dt*cycleSpeed)%24;updateDaylight();}}
+export function setSkyboxFace(face,url){
+  const e=skyPlanes.get(face);if(!e)return Promise.reject(new Error("Unknown skybox face."));
+  if(!url){e.texture?.dispose();e.texture=null;e.material.emissiveTexture=null;e.plane.setEnabled(false);return Promise.resolve();}
+  return new Promise((resolve,reject)=>{const texture=new Texture(url,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE,()=>{e.texture?.dispose();e.texture=texture;e.material.emissiveTexture=texture;e.plane.setEnabled(true);resolve();},(message,error)=>{texture.dispose();reject(new Error(error?.message||message||"Image could not be loaded. Use a direct PNG, JPG or WebP image URL."));});texture.wrapU=Texture.CLAMP_ADDRESSMODE;texture.wrapV=Texture.CLAMP_ADDRESSMODE;});
+}
+export function resetSkybox(){for(const face of Object.keys(skyFaces))setSkyboxFace(face,"");}
 const hemi = new HemisphericLight("ambient", new Vector3(0.2, 1, 0.3), scene);
 hemi.intensity = 0.72; hemi.groundColor = new Color3(0.42, 0.43, 0.46); hemi.specular = Color3.Black();
 const sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.55), scene);
@@ -90,7 +122,7 @@ const shadows = new ShadowGenerator(coarse ? 1024 : 2048, sun);
 shadows.usePercentageCloserFiltering = true; shadows.darkness = 0.35; shadows.bias = 0.0006; shadows.normalBias = 0.02;
 export const ground = CreateBox("Baseplate", { width: 256, height: 2, depth: 256 }, scene);
 {
-  ground.position.y = -1; ground.receiveShadows = true;
+  ground.position.y = -1; ground.receiveShadows = true; ground.isVisible = false; ground.isPickable = false;
   const m = new StandardMaterial("ground", scene);
   const t = paint("grid", 256, 256, (c, w) => {
     c.fillStyle = "#8a9096"; c.fillRect(0, 0, w, w);
@@ -255,12 +287,12 @@ export function removePart(id) {
 }
 export function syncPart(p) {
   removePart(p.id);
-  const e = { free: [], id: p.id }, mat = useMaterial(p), special = p.mesh && p.mesh.type !== "File";
+  const e = { free: [], id: p.id }, mat = p.baseplate ? null : useMaterial(p), special = p.mesh && p.mesh.type !== "File";
   let d = special ? shapeData({ Block: "Block" }[p.mesh.type] || p.mesh.type, p.size.map((v, i) => Math.max(0.01, v * p.mesh.scale[i]))) : shapeData(p.shape, p.size);
   if (special) d.transform(Matrix.Translation(...p.mesh.offset));
-  e.free.push(mat.free);
+  if (mat) e.free.push(mat.free);
   const m = e.mesh = new Mesh(p.name, scene);
-  studUV(d, mat.tile).applyToMesh(m); m.material = mat.m; m.metadata = { id: p.id }; m.receiveShadows = true;
+  studUV(d, mat?.tile || 4).applyToMesh(m); m.material = p.baseplate ? ground.material : mat.m; m.metadata = { id: p.id }; m.receiveShadows = true;
   m.rotationQuaternion = Quaternion.Identity(); live.set(p.id, e); placePart(p);
   if (p.transparency >= 1) m.visibility = 0;
   const cast = p.transparency < 0.6 && !["Glass", "Forcefield", "Neon"].includes(p.material);
@@ -408,7 +440,7 @@ export function syncWelds(list) {
 export async function startPhysics() {
   const h = await HavokPhysics();
   scene.enablePhysics(new Vector3(0, -50, 0), new HavokPlugin(true, h)); havok = h;
-  const b = new PhysicsBody(ground, PhysicsMotionType.STATIC, false, scene); b.shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(256, 2, 256), scene); b.shape.material = { friction: 0.8, restitution: 0.05 };
+  // The editable Baseplate is a normal workspace part; syncBody supplies its static collider.
 }
 placeCamera();
 

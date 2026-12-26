@@ -37,7 +37,7 @@ function checkPart(d) {
   p.id = String(d.id || uid()); p.name = str(d.name, "Part"); p.size = vec(d.size, p.size, 0.05, 2048);
   const q = Q(vec(d.rot, [0, 0, 0, 1], -1, 1)); if (q.length() > 0.1) q.normalize(); else q.copyFromFloats(0, 0, 0, 1); p.rot = q.asArray();
   p.color = color(d.color, p.color); p.material = MATERIALS.includes(d.material) ? d.material : "Plastic"; p.transparency = num(d.transparency, 0, 0, 1); p.reflectance = num(d.reflectance, 0, 0, 1);
-  p.anchored = d.anchored !== false; p.canCollide = d.canCollide !== false; p.locked = !!d.locked; p.parent = d.parent ? String(d.parent) : null;
+  p.anchored = d.anchored !== false; p.canCollide = d.canCollide !== false; p.locked = !!d.locked; p.baseplate = d.baseplate === true; p.parent = d.parent ? String(d.parent) : null;
   for (const [f, t] of Object.entries(d.surfaces || {})) if (FACES[f] && SURFACES.includes(t)) p.surfaces[f] = t;
   if (d.mesh) p.mesh = { type: MESHES.includes(d.mesh.type) ? d.mesh.type : "Block", scale: vec(d.mesh.scale, [1, 1, 1]), offset: vec(d.mesh.offset, [0, 0, 0]), meshLink: toLink(d.mesh.meshLink || "", "mesh") || "", textureLink: toLink(d.mesh.textureLink || "", "image") || "", tint: color(d.mesh.tint, "#ffffff") };
   p.decals = (Array.isArray(d.decals) ? d.decals : []).slice(0, 12).map((g) => ({ kind: g.kind === "Texture" ? "Texture" : "Decal", face: face(g.face), link: toLink(g.link || "", "image") || "", transparency: num(g.transparency, 0, 0, 1), studs: vec(g.studs, [2, 2], 0.05) }));

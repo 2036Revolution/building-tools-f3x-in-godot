@@ -6,7 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { dolly, look } from "./world.js";
+import { dolly, look, setDaytime, setDayCycle, advanceEnvironment, setSkyboxFace, resetSkybox } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)").matches;
@@ -34,6 +34,20 @@ const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a })
 /* ---------- top bar ---------- */
 const save = (data, name) => { const u = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); h("a", { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
 $("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Workspace saved as a file."); };
+$("environment-open").onclick = () => { $("environment").hidden = false; };
+$("environment-close").onclick = () => { $("environment").hidden = true; };
+const faces = ["Right","Left","Top","Bottom","Front","Back"];
+let env = {}; try { env = JSON.parse(localStorage.getItem("f3x-environment") || "{}"); } catch {}
+let envTime = Number.isFinite(env.time) ? env.time : 14, envCycle = !!env.cycle, envSpeed = Number.isFinite(env.speed) ? env.speed : .08, envImages = env.faces || {};
+const storeEnv = () => { try { localStorage.setItem("f3x-environment", JSON.stringify({time:envTime,cycle:envCycle,speed:envSpeed,faces:envImages})); } catch { notify("Environment settings could not be saved; browser storage may be full.", "error"); } };
+const time = $("daytime"), cycle = $("day-cycle"), speed = $("cycle-speed");
+const applyTime = () => { time.value=envTime; $("daytime-label").textContent=envTime.toFixed(1)+":00"; cycle.checked=envCycle; speed.value=envSpeed; speed.disabled=!envCycle; setDaytime(envTime); setDayCycle(envCycle,envSpeed); };
+time.oninput=()=>{envTime=Number(time.value);$("daytime-label").textContent=envTime.toFixed(1)+":00";setDaytime(envTime);storeEnv();};
+cycle.onchange=()=>{envCycle=cycle.checked;setDayCycle(envCycle,envSpeed);speed.disabled=!envCycle;storeEnv();};
+speed.oninput=()=>{envSpeed=Number(speed.value);setDayCycle(envCycle,envSpeed);storeEnv();};
+$("skybox-reset").onclick=()=>{resetSkybox();envImages={};faces.forEach(f=>{$("sky-url-"+f).value="";$("sky-file-"+f).value="";});storeEnv();};
+for(const face of faces){const url=$("sky-url-"+face),file=$("sky-file-"+face);if(envImages[face]){if(!envImages[face].startsWith("data:"))url.value=envImages[face];setSkyboxFace(face,envImages[face]).catch(e=>notify(face+" sky image: "+e.message,"error"));}url.onchange=async()=>{const value=url.value.trim();try{await setSkyboxFace(face,value);envImages[face]=value;storeEnv();}catch(e){notify(face+" sky image: "+e.message,"error");}};file.onchange=()=>{const f=file.files?.[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/i.test(f.type)){notify("Choose a PNG, JPG or WebP image.","error");file.value="";return;}const reader=new FileReader();reader.onload=async()=>{try{const data=String(reader.result);await setSkyboxFace(face,data);envImages[face]=data;url.value="";storeEnv();}catch(e){notify(face+" sky image: "+e.message,"error");}};reader.readAsDataURL(f);};}
+applyTime();
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -224,7 +238,7 @@ let tick = 0;
 engine.runRenderLoop(() => {
   const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
   if (down.size) { const s = dt * Math.max(8, view.dist * 0.9), c = Math.cos(view.pitch), f = new Vector3(-c * Math.sin(view.yaw), -Math.sin(view.pitch), -c * Math.cos(view.yaw)), r = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), ax = (a, b) => (down.has(a) - down.has(b)) * s; view.target.addInPlace(f.scale(ax("w", "s"))).addInPlace(r.scale(ax("d", "a"))).addInPlaceFromFloats(0, ax("e", "q"), 0); placeCamera(); }
-  readPhysics(); updateHandles();
+  advanceEnvironment(dt); readPhysics(); updateHandles();
   for (const id of S.sel) { const b = boxOf(id); if (b) moveOutline(id, b); }
   if (++tick % 6 === 0) {
     if (selParts().some((p) => !p.anchored) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
@@ -236,10 +250,13 @@ engine.runRenderLoop(() => {
 /* ---------- start ---------- */
 let restored = false;
 try { const s = JSON.parse(localStorage.getItem("f3x-workspace")); if (s?.items?.length) { fromFile(s, { history: false }); restored = true; } } catch { /* nothing usable saved */ }
+const baseplate = { k:"part",name:"Baseplate",shape:"Normal",size:[256,2,256],pos:[0,-1,0],color:"#8a9096",material:"Smooth Plastic",anchored:true,canCollide:true,locked:true,baseplate:true };
+if (!all("part").some(p=>p.baseplate)) fromFile({format:"f3x-browser-workspace",items:[baseplate]},{replace:false,history:false});
 if (!restored) {
   const P = (name, shape, size, pos, color, material, more) => ({ k: "part", name, shape, size, pos, color, material, ...more });
-  fromFile({ format: "f3x-browser-workspace", items: [P("Bricks", "Normal", [8, 4, 1], [0, 2, -3], "#a05f35", "Brick"), P("Planks", "Normal", [8, 0.5, 5], [0, 0.25, 0], "#b08a5b", "Wood Planks"), P("Ramp", "Wedge", [4, 2, 4], [6, 1, 0], "#7d8a93", "Diamond Plate", { rot: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }), P("Marble Ball", "Ball", [2, 2, 2], [-2, 1.5, 0], "#e6e3dc", "Marble")] }, { history: false });
+  fromFile({ format: "f3x-browser-workspace", items: [P("Bricks", "Normal", [8, 4, 1], [0, 2, -3], "#a05f35", "Brick"), P("Planks", "Normal", [8, 0.5, 5], [0, 0.25, 0], "#b08a5b", "Wood Planks"), P("Ramp", "Wedge", [4, 2, 4], [6, 1, 0], "#7d8a93", "Diamond Plate", { rot: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }), P("Marble Ball", "Ball", [2, 2, 2], [-2, 1.5, 0], "#e6e3dc", "Marble")] }, { replace:false, history: false });
 }
+select([]);
 use("Move"); resize(); $("loading").remove();
 texturesReady.then(() => sync(all("part").map((p) => p.id)));
 startPhysics().then(() => { sync(all("part").map((p) => p.id)); }).catch((e) => { console.error(e); notify("Physics isn't available in this browser. Building still works.", "error"); });
