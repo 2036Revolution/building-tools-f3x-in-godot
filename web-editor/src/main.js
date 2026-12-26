@@ -3,7 +3,7 @@ import HavokPhysics from "@babylonjs/havok";
 import {
   ArcRotateCamera, Color3, Color4, Engine, GizmoManager, HemisphericLight,
   DirectionalLight, HavokPlugin, LockConstraint, MeshBuilder, PhysicsAggregate,
-  PhysicsShapeType, Scene, StandardMaterial, Vector3
+  PhysicsMotionType, PhysicsShapeType, Scene, StandardMaterial, Vector3
 } from "@babylonjs/core";
 
 const $ = (id) => document.getElementById(id);
@@ -152,6 +152,11 @@ function configureGizmos(){
   gizmos.scaleGizmoEnabled=!!selected && activeTool==="Resize";
   gizmos.rotationGizmoEnabled=!!selected && activeTool==="Rotate";
   gizmos.boundingBoxGizmoEnabled=false;
+  if(selected?.metadata.aggregate){
+    const editing=["Move","Resize","Rotate"].includes(activeTool);
+    selected.metadata.aggregate.body.setMotionType(editing ? PhysicsMotionType.ANIMATED :
+      (selected.metadata.anchored ? PhysicsMotionType.STATIC : PhysicsMotionType.DYNAMIC));
+  }
 }
 function setTool(tool){
   activeTool=tool;weldFirst=null;
