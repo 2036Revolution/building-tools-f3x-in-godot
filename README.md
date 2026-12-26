@@ -1,43 +1,36 @@
-# F3X Building Tools for Godot
+# F3X Building Tools — Browser Workspace
 
-Browser-playable Godot 4.8 building workspace, developed against the audited original `F3X Tool.rbxm`.
+The primary editor is a browser-native 3D workspace built with Babylon.js and Havok physics. It is designed to run directly in mobile Safari and desktop browsers.
 
-## Play
+## Open the site
 
-https://2036revolution.github.io/building-tools-f3x-in-godot/ (project landing page; the Godot editor will be linked separately)
+- Main landing page: https://2036revolution.github.io/building-tools-f3x-in-godot/
+- Browser 3D editor: https://2036revolution.github.io/building-tools-f3x-in-godot/editor/
+- Legacy Godot experiment: https://2036revolution.github.io/building-tools-f3x-in-godot/godot/
+- RBXM/RBXMX preview: https://2036revolution.github.io/building-tools-f3x-in-godot/rbx-preview/
 
-GitHub Actions validates and exports the Web build on pushes to `main`.
+No local install is required. The editor uses ordinary browser JavaScript and WebGL2; Havok runs through WebAssembly. Havok requires WebAssembly SIMD, which is supported on iOS 16.4 and later. If physics initialization fails, the page reports that status rather than hiding the failure.
 
-## Implemented in this Godot compatibility client
+## Browser editor prototype
 
-- Right-side, two-column dock with the original 14-tool order and hotkeys from the RBXM Core registration.
-- Separate Undo, Redo, Delete, Export, Clone, and Explorer actions.
-- Tool windows for Move, Resize, Rotate, Paint, Surface, Material, Anchor, Collision, New Part, Mesh, Texture, Weld, Lighting, and Decorate.
-- Primitive creation, selection, transform, color/material changes, anchor/collision toggles, mesh changes, light and particle additions.
-- Explorer and a basic Properties panel.
-- Orbit, pan, zoom, and keyboard camera navigation.
-- Undo/redo snapshots.
-- Import/export for the explicitly named `f3x-godot-workspace` JSON format.
+Current first-stage features:
+- Touch-friendly orbit camera, pinch zoom and pan gestures.
+- Create block, sphere and cylinder parts.
+- Select parts and use Move, Resize and Rotate gizmos.
+- Edit name, position, size, color and material.
+- Toggle Anchored and CanCollide.
+- Dynamic rigid-body physics with gravity and collisions through Havok.
+- Two-part Weld tool using a locked physics constraint.
+- Local JSON workspace import/export, undo and redo.
 
-## Important compatibility boundaries
+This is an early browser-editor foundation, not yet a complete reproduction of the original F3X interface. Tool behavior, selection parity, snapping, grouping, full material/texture support, mesh/union support, and the remaining original F3X tools still need implementation and testing on real devices.
 
-This is an expanded native Godot implementation, **not the original Roblox Luau tool running unchanged**. The original RBXM UI is dynamically composed with Roact, and Roblox services, selection, history, snapping, targeting, permissions, weld logic, and several tool-specific systems require deliberate Godot equivalents.
+## Serialization compatibility
 
-The dock layout/order and hotkeys were taken from the audited RBXM. Current glyphs are temporary visual stand-ins: the RBXM references original Roblox image asset IDs, but those original image files have not yet been extracted and bundled at their proper resolution. The UI is therefore not yet a pixel-identical reproduction.
+The prototype's f3x-browser-workspace JSON is a temporary, explicitly named workspace format. It is **not** F3X Team SerializationV3 and is **not** Buildverse serialization. Those serializers must be implemented as separate formats using their actual source modules. The discontinued f3xteam.com service is not used.
 
-The workspace JSON format in this build is a Godot-native interchange format. It is **not** the original F3X Team SerializationV3 format or the separate Buildverse serialization format. Those formats must remain distinct. The original embedded F3X V3 serializer has been audited; the Buildverse Serialization module has not yet been supplied. The discontinued `f3xteam.com` endpoint is not used.
+## Build and deployment
 
-Not yet complete: original Roact layout/styling fidelity, all original tool-specific controls and behavior, exact original icons/artwork, robust geometry and selection parity, two-object weld workflow, texture/image asset import, original serialization compatibility, and full end-to-end browser file import/export UX.
+GitHub Actions builds the Babylon.js app from web-editor/, exports the older Godot experiment into /godot/, includes the RBXM preview under /rbx-preview/, and deploys the static landing page and editor to GitHub Pages.
 
-## Controls
-
-- Right mouse drag: orbit.
-- Middle mouse drag: pan.
-- Mouse wheel: zoom.
-- WASD/QE: move camera pivot.
-- Tool shortcuts: Z, X, C, V, B, N, M, K, J, H, G, F, U, P.
-- Shift-Z/Y/X/C/P/H: undo, redo, delete, clone, export, Explorer.
-
-## Project
-
-Godot 4.8, GL Compatibility renderer, Web export via GitHub Actions.
+Dependencies are pinned in web-editor/package.json; the published editor bundles its dependencies locally instead of loading Babylon or Havok from a third-party CDN.

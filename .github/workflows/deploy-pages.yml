@@ -1,4 +1,4 @@
-name: Build and deploy Godot web client
+name: Build and deploy F3X browser workspace
 
 on:
   push:
@@ -67,14 +67,37 @@ jobs:
         run: |
           "$GODOT" --headless --path . --quit-after 3
 
-      - name: Export web client
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Babylon.js browser editor
+        working-directory: web-editor
+        shell: bash
         run: |
-          mkdir -p build
-          "$GODOT" --headless --path . --export-release "Web" build/index.html
-          test -s build/index.html
-          grep -q "JavaScript" build/index.html
-          test -s build/index.wasm
-          test -s build/index.pck
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build
+          test -s dist/index.html
+          mkdir -p ../build/editor
+          cp -R dist/. ../build/editor/
+
+      - name: Export legacy Godot web client
+        run: |
+          set -euo pipefail
+          mkdir -p build/godot
+          "$GODOT" --headless --path . --export-release "Web" build/godot/index.html
+          test -s build/godot/index.html
+          grep -q "JavaScript" build/godot/index.html
+          test -s build/godot/index.wasm
+          test -s build/godot/index.pck
+
+      - name: Add static landing page
+        run: |
+          set -euo pipefail
+          cp site/index.html build/index.html
+          touch build/.nojekyll
 
       - name: Check out RBX-to-Godot browser preview
         uses: actions/checkout@v4
@@ -82,11 +105,6 @@ jobs:
           repository: 2036Revolution/vibecoded-rbx-to-godot
           ref: main
           path: preview-source
-
-      - name: Set up Node.js for browser preview
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Build browser-only RBXM/RBXMX preview
         working-directory: preview-source/web-preview

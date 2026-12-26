@@ -1,0 +1,40 @@
+name: Validate Babylon browser editor
+
+on:
+  push:
+    branches: [babylon-web-editor]
+    paths:
+      - "web-editor/**"
+      - ".github/workflows/validate-babylon-editor.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-editor/package.json
+      - name: Install dependencies
+        working-directory: web-editor
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
+        working-directory: web-editor
+        run: node --check src/main.js
+      - name: Build static editor
+        working-directory: web-editor
+        run: npm run build
+      - name: Verify static output
+        working-directory: web-editor
+        run: |
+          test -s dist/index.html
+          test -n "$(find dist/assets -maxdepth 1 -type f -name '*.js' -print -quit)"
+          test -n "$(find dist/assets -maxdepth 1 -type f -name '*.css' -print -quit)"
