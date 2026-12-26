@@ -5,6 +5,7 @@ extends Node3D
 const TOOLS = [["Move","Z","✥","141741366"],["Resize","X","↗","141794324"],["Rotate","C","⟳","141807775"],["Paint","V","◉","141741444"],["Surface","B","▧","141803491"],["Material","N","◈","141809090"],["Anchor","M","⚑","141741323"],["Collision","K","▣","141809596"],["New Part","J","＋","141741393"],["Mesh","H","◇","141806786"],["Texture","G","▦","141805275"],["Weld","F","⌁","141741418"],["Lighting","U","☼","141741341"],["Decorate","P","✿","141741412"]]
 const COLORS = ["#d8e1e8","#e85d5d","#4c9be8","#59b879","#f1c75b","#9b78d0","#f29b38","#343a40","#ffffff","#111111"]
 const MATERIALS = ["Standard","Metallic","Rough","Glass","Emissive"]
+const TOOL_COLORS = {"Move":"#ffb000","Resize":"#04afec","Rotate":"#4b974b","Paint":"#ff0000","Surface":"#6b327c","Material":"#6b327c","Mesh":"#6b327c","Texture":"#6b327c"}
 var camera: Camera3D
 var ui_layer: CanvasLayer
 var pivot := Vector3.ZERO
@@ -18,6 +19,7 @@ var parts: Array[Node3D] = []
 var selected: Node3D
 var selected_items: Array[Node3D] = []
 var tool_buttons := {}
+var action_buttons := {}
 var tool_windows := {}
 var explorer: PanelContainer
 var inspector: PanelContainer
@@ -139,12 +141,12 @@ func _ui():
  var actions=GridContainer.new()
  actions.columns=2
  col.add_child(actions)
- _action(actions,"Undo · Shift-Z","141741408",_undo)
- _action(actions,"Redo · Shift-Y","141741327",_redo)
- _action(actions,"Delete · Shift-X","141896298",_delete)
- _action(actions,"Export · Shift-P","141741337",_export)
- _action(actions,"Clone · Shift-C","142073926",_clone)
- _action(actions,"Explorer · Shift-H","2326621485",_toggle_explorer)
+ _action(actions,"Undo · Shift-Z","141741408","142074557",_undo)
+ _action(actions,"Redo · Shift-Y","141741327","142074553",_redo)
+ _action(actions,"Delete · Shift-X","141896298","142074644",_delete)
+ _action(actions,"Export · Shift-P","141741337","142074569",_export)
+ _action(actions,"Clone · Shift-C","142073926","142074563",_clone)
+ _action(actions,"Explorer · Shift-H","2326621485","",_toggle_explorer)
  var about=HBoxContainer.new()
  about.custom_minimum_size=Vector2(70,32)
  col.add_child(about)
@@ -202,7 +204,7 @@ func _asset_texture(asset_id:String)->Texture2D:
  if ResourceLoader.exists(path): return load(path) as Texture2D
  return null
 
-func _action(parent:GridContainer,tip:String,asset_id:String,fn:Callable):
+func _action(parent:GridContainer,tip:String,asset_id:String,inactive_id:String,fn:Callable):
  var b=Button.new()
  b.tooltip_text=tip
  b.custom_minimum_size=Vector2(35,35)
@@ -211,9 +213,27 @@ func _action(parent:GridContainer,tip:String,asset_id:String,fn:Callable):
  b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
  b.pressed.connect(fn)
  parent.add_child(b)
+ action_buttons[tip]={"button":b,"active":asset_id,"inactive":inactive_id}
 
 func _status(t:String):
  if is_instance_valid(status): status.text=t
+ _update_action_buttons()
+
+func _update_action_buttons():
+ if action_buttons.is_empty(): return
+ var can_select=not _targets().is_empty()
+ var states={"Undo · Shift-Z":undo_stack.size()>1,"Redo · Shift-Y":not redo_stack.is_empty(),"Delete · Shift-X":can_select,"Export · Shift-P":can_select,"Clone · Shift-C":can_select,"Explorer · Shift-H":true}
+ for tip in action_buttons:
+  var item=action_buttons[tip]
+  var button=item["button"] as Button
+  var active=bool(states.get(tip,true))
+  var inactive_id=str(item["inactive"])
+  if not active and not inactive_id.is_empty():
+   button.icon=_asset_texture(inactive_id)
+   button.modulate=Color(1,1,1,1)
+  else:
+   button.icon=_asset_texture(str(item["active"]))
+   button.modulate=Color(1,1,1,1 if active else .5)
 
 func _set_tool(n:String):
  active_tool=n
