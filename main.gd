@@ -6,6 +6,7 @@ const TOOLS = [["Move","Z","✥","141741366"],["Resize","X","↗","141794324"],[
 const COLORS = ["#d8e1e8","#e85d5d","#4c9be8","#59b879","#f1c75b","#9b78d0","#f29b38","#343a40","#ffffff","#111111"]
 const MATERIALS = ["Standard","Metallic","Rough","Glass","Emissive"]
 var camera: Camera3D
+var ui_layer: CanvasLayer
 var pivot := Vector3.ZERO
 var yaw := 0.72
 var pitch := -0.55
@@ -87,8 +88,8 @@ func _world():
  _camera()
 
 func _ui():
- var layer=CanvasLayer.new()
- add_child(layer)
+ ui_layer=CanvasLayer.new()
+ add_child(ui_layer)
  var dock=PanelContainer.new()
  dock.name="F3XRightDock"
  dock.anchor_left=1
@@ -100,7 +101,7 @@ func _ui():
  dock.offset_top=-190
  dock.offset_bottom=190
  dock.add_theme_stylebox_override("panel",_style(Color(.055,.065,.085,.94)))
- layer.add_child(dock)
+ ui_layer.add_child(dock)
  var col=VBoxContainer.new()
  col.add_theme_constant_override("separation",3)
  dock.add_child(col)
@@ -193,7 +194,7 @@ func _tool_window(n:String):
  p.position=Vector2(24+(tool_windows.size()%4)*26,65+(tool_windows.size()%4)*24)
  p.custom_minimum_size=Vector2(260,225)
  p.add_theme_stylebox_override("panel",_style(Color("#202630")))
- get_child(0).add_child(p)
+ ui_layer.add_child(p)
  tool_windows[n]=p
  var col=VBoxContainer.new()
  p.add_child(col)
