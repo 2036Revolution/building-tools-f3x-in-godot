@@ -60,12 +60,12 @@ export async function readBuild(bytes) {
   const { isRbxm, readRbxm } = await import("./rbxm.js");
   return isRbxm(bytes) ? readRbxm(bytes) : deserialize(JSON.parse(new TextDecoder().decode(bytes)));
 }
-export const lossNotes = (b) => [b.materials && `${b.materials} part${b.materials > 1 ? "s use materials" : " uses a material"} this editor doesn't have, so Plastic was used.`, b.meshes && `${b.meshes} Roblox mesh${b.meshes > 1 ? "es" : ""} can't be downloaded here, so add a link with the Mesh tool.`, b.blocks && `${b.blocks} MeshPart${b.blocks > 1 ? "s" : ""} or union${b.blocks > 1 ? "s" : ""} can't be shown here, so plain blocks were used.`].filter(Boolean);
+export const lossNotes = (b) => [b.partialFrom && `${b.partialFrom} says this build is partial, so some things may be missing.`, b.materials && `${b.materials} part${b.materials > 1 ? "s use materials" : " uses a material"} this editor doesn't have, so Plastic was used.`, b.meshes && `${b.meshes} Roblox mesh${b.meshes > 1 ? "es" : ""} can't be downloaded here, so add a link with the Mesh tool.`, b.blocks && `${b.blocks} MeshPart${b.blocks > 1 ? "s" : ""} or union${b.blocks > 1 ? "s" : ""} can't be shown here, so plain blocks were used.`].filter(Boolean);
 async function download(site, code) {
   const r = await call({ name: site.name, url: `${site.url}/${code}` });
   if (r.status === 404) throw new Error(`${site.name} has no build with the code ${code}.`);
   if (!r.ok) throw new Error(`${site.name} isn't responding — please try again later.`);
-  try { return await readBuild(new Uint8Array(await r.arrayBuffer())); } catch (e) { console.warn(e); throw new Error(`${site.name} sent something this editor can't read.`); }
+  try { return { ...(await readBuild(new Uint8Array(await r.arrayBuffer()))), partialFrom: r.headers.get("X-Valencel-Partial") === "1" ? site.name : "" }; } catch (e) { console.warn(e); throw new Error(`${site.name} sent something this editor can't read.`); }
 }
 
 export function openExport({ items, download: saveFile, copy }) {

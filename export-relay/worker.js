@@ -21,7 +21,8 @@ export default {
         if (r.status === 404) return fail(404, "no such code");
         if (!r.ok) return fail(502, `site answered ${r.status}`);
         if (!/json/.test(r.headers.get("Content-Type"))) return fail(502, "site did not send a build");
-        return new Response(r.body, { headers: { ...cors, "Content-Type": "application/json" } });
+        const partial = r.headers.get("X-Valencel-Partial") === "1" ? { "X-Valencel-Partial": "1", "Access-Control-Expose-Headers": "X-Valencel-Partial" } : {}; // the site says the build isn't complete
+        return new Response(r.body, { headers: { ...cors, ...partial, "Content-Type": "application/json" } });
       } catch { return fail(504, "site did not answer"); }
     }
     if (request.method !== "POST" || code) return fail(405, "method not allowed");
