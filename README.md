@@ -29,6 +29,10 @@ https://2036revolution.github.io/building-tools-f3x-in-godot/
 
 This is the first playable building-workspace prototype, not yet the original F3X RBXM running unchanged. Luau runtime and Roblox API compatibility are not implemented yet. The Buildverse toggle is currently a UI placeholder. The original F3X model still needs a successful script audit and compatibility port.
 
+## Publishing
+
+GitHub Actions enables GitHub Pages and publishes the web export automatically on pushes to `main`.
+
 ## Development
 
 Godot 4.8 project. GitHub Actions validates the project and exports/deploys the web build to GitHub Pages.
