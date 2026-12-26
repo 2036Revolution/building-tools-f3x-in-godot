@@ -71,7 +71,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check JavaScript syntax
         working-directory: web-editor
-        run: node --check src/main.js
+        run: for f in src/*.js; do node --check "$f"; done
       - name: Build editor
         working-directory: web-editor
         run: npm run build

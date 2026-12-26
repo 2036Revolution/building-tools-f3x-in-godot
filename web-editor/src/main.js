@@ -1,273 +1,222 @@
+import "@fontsource-variable/montserrat/wght.css";
 import "./style.css";
-import HavokPhysics from "@babylonjs/havok";
-import {
-  ArcRotateCamera, Color3, Color4, Engine, GizmoManager, HemisphericLight,
-  DirectionalLight, HavokPlugin, LockConstraint, MeshBuilder, PhysicsAggregate,
-  PhysicsMotionType, PhysicsShapeType, Scene, StandardMaterial, Vector3
-} from "@babylonjs/core";
+import { closeMenus, h, img, manualWindow, notify, richText } from "./gui.js";
+import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
+import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, readPhysics, redo, redoStack, removeSelection, select, selParts, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
+import { cancelDrag, dragging, updateHandles } from "./handles.js";
+import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 
 const $ = (id) => document.getElementById(id);
-const canvas = $("renderCanvas");
-const statusEl = $("status");
-const countEl = $("part-count");
-const parts = [];
-let selected = null;
-let activeTool = "Select";
-let weldFirst = null;
-let physicsReady = false;
-let history = [];
-let future = [];
-let updatingInspector = false;
+const coarse = matchMedia("(pointer: coarse)").matches;
+document.documentElement.classList.toggle("touch", coarse);
 
-const engine = new Engine(canvas, true, {
-  preserveDrawingBuffer: false, stencil: true, adaptToDeviceRatio: true,
-  antialias: true, powerPreference: "high-performance"
-});
-const scene = new Scene(engine);
-scene.clearColor = new Color4(0.60, 0.66, 0.72, 1);
-const camera = new ArcRotateCamera("EditorCamera", -Math.PI / 2.5, 1.12, 22, new Vector3(0, 2, 0), scene);
-camera.lowerRadiusLimit = 3;
-camera.upperRadiusLimit = 160;
-camera.wheelPrecision = 45;
-camera.panningSensibility = 85;
-camera.pinchToPanMaxDistance = 40;
-camera.attachControl(canvas, true);
-new HemisphericLight("Ambient", new Vector3(0, 1, 0), scene).intensity = 0.82;
-const sun = new DirectionalLight("Sun", new Vector3(-0.5, -1, 0.4), scene);
-sun.position = new Vector3(12, 20, -10);
-sun.intensity = 0.75;
+/* ---------- the dock on the right ---------- */
+const dock = $("dock"), toolButtons = new Map(), actions = {};
+const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a }), b);
+{
+  const list = h("div", { className: "tools" }), pane = h("div", { className: "actions" });
+  for (const t of TOOLS) { const b = h("button", { className: "tool", ariaLabel: `${t.name} tool`, style: { "--c": t.color }, onclick: () => equip(t) }, h("img", { src: img(t.icon), alt: "", draggable: false }), h("span", { textContent: t.key.toUpperCase() })); toolButtons.set(t, b); list.append(b); }
+  const act = (id, icon, label, key, fn) => pane.append(actions[id] = h("button", { ariaLabel: label, onclick: fn }, h("img", { src: icon, alt: "", draggable: false }), tip(label.toUpperCase(), key)));
+  act("undo", img("141741408"), "Undo", "Shift-Z", undo); act("redo", img("141741327"), "Redo", "Shift-Y", redo); act("delete", img("141896298"), "Delete", "Shift-X", removeSelection);
+  act("export", img("141741337"), "Export", "Shift-P", () => exportDialog()); act("clone", img("142073926"), "Clone", "Shift-C", cloneSelection); act("explorer", img("2326621485"), "Explorer", "Shift-H", () => toggleExplorer());
+  const about = h("button", { className: "about", ariaLabel: "Building Tools help" }, h("img", { className: "sig", src: img("2326685066"), alt: "F3X", draggable: false }), h("img", { className: "help", src: img("141911973"), alt: "", draggable: false }));
+  // The bottom of the dock is also its drag grip, as in F3X.
+  let from = null, off = [0, 0];
+  about.addEventListener("pointerdown", (e) => { from = [e.clientX - off[0], e.clientY - off[1], e.clientX, e.clientY, false]; about.setPointerCapture(e.pointerId); });
+  about.addEventListener("pointermove", (e) => { if (!from) return; if (Math.hypot(e.clientX - from[2], e.clientY - from[3]) > 5) from[4] = true; if (from[4]) { off = [e.clientX - from[0], e.clientY - from[1]]; dock.style.translate = `${off[0]}px ${off[1]}px`; } });
+  about.addEventListener("pointerup", () => { const moved = from?.[4]; from = null; if (!moved) manualWindow(manual, "#ffb000", coarse ? "On a phone: tap a part to select it, drag one finger to look around, pinch to zoom, and drag two fingers to move. With the Move tool, drag a selected part to slide it. Multi-select at the top adds parts to your selection." : "On this page: right-drag (or drag empty space) to look around, scroll to zoom, middle-drag to pan, and WASD, Q and E to move."); });
+  about.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") manualWindow(manual, "#ffb000"); });
+  dock.append(list, pane, about);
+}
 
-const groundMat = new StandardMaterial("GroundMaterial", scene);
-groundMat.diffuseColor = new Color3(0.40, 0.46, 0.52);
-groundMat.specularColor = new Color3(0.08, 0.08, 0.08);
-const ground = MeshBuilder.CreateBox("Baseplate", {width:100,height:0.5,depth:100}, scene);
-ground.position.y = -0.35;
-ground.material = groundMat;
-ground.isPickable = false;
-const grid = MeshBuilder.CreateGround("Grid", {width:100,height:100, subdivisions:100}, scene);
-grid.position.y = -0.095;
-const gridMat = new StandardMaterial("GridMaterial", scene);
-gridMat.diffuseColor = new Color3(0.47,0.53,0.59);
-gridMat.specularColor = Color3.Black();
-gridMat.alpha = 0.22;
-grid.material = gridMat;
-grid.isPickable = false;
+/* ---------- top bar ---------- */
+const save = (data, name) => { const u = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); h("a", { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
+$("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Workspace saved as a file."); };
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
+};
+$("multi").onclick = () => { S.multi = !S.multi; emit(); };
+function exportDialog() {
+  if (!S.sel.length) return;
+  document.querySelector(".manual")?.remove();
+  const data = toFile(S.sel), n = selParts().length, el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } }, h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() }),
+    richText(`<font face="GothamBlack" size="16">Export</font>\n${n} part${n === 1 ? "" : "s"} selected.\n`),
+    h("p", { className: "manual-note", textContent: "This file opens in this editor. It isn't the F3X export code that Roblox Studio reads, because F3X's export service has shut down." }),
+    h("div", { className: "row" }, h("button", { className: "go", textContent: "Download file", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }), h("button", { className: "go alt", textContent: "Copy", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); el.remove(); } catch { notify("Your browser didn't allow copying.", "error"); } } })));
+  document.body.append(el);
+}
 
-const gizmos = new GizmoManager(scene);
-gizmos.positionGizmoEnabled = false;
-gizmos.rotationGizmoEnabled = false;
-gizmos.scaleGizmoEnabled = false;
-gizmos.boundingBoxGizmoEnabled = false;
-gizmos.usePointerToAttachGizmos = false;
+/* ---------- explorer ---------- */
+const explorer = $("explorer"), opened = new Set(); let lastTree = "";
+function toggleExplorer() { explorer.hidden = !explorer.hidden; lastTree = ""; refresh(); }
+$("explorer-close").onclick = toggleExplorer; $("explorer-close").style.backgroundImage = `url(${img("2244452978")})`;
+function drawExplorer() {
+  if (explorer.hidden) return;
+  const sig = JSON.stringify([[...S.items.values()].map((i) => [i.id, i.name, i.parent, i.locked]), S.sel, [...opened]]); if (sig === lastTree) return; lastTree = sig;
+  for (const id of S.sel) for (let p = get(id)?.parent; p; p = get(p)?.parent) opened.add(p);
+  const rows = [], walk = (parent, d) => { for (const i of childrenOf(parent)) { rows.push(row(i, d)); if (i.k === "group" && opened.has(i.id)) walk(i.id, d + 1); } };
+  const row = (i, d) => {
+    const locked = i.k === "part" ? i.locked : partsIn(i.id).length > 0 && partsIn(i.id).every((p) => p.locked), sprite = (n, cls) => h("i", { className: "sp " + cls, style: { backgroundImage: `url(${img("2244452978")})`, backgroundPosition: `${(n * 100) / 3}% 0` } });
+    const name = h("span", { className: "nm", textContent: i.name, ondblclick: (e) => rename(e, i) });
+    return h("div", { className: "er" + (S.sel.includes(i.id) ? " on" : ""), style: { paddingLeft: 5 + 10 * d + "px" }, onclick: (e) => clickSelect(i.id, e.shiftKey || S.multi) }, h("i", { className: "ico " + (i.k === "part" ? "part" : i.type) }), name,
+      h("button", { ariaLabel: locked ? "Unlock" : "Lock", className: locked ? "lk" : "", onclick: (e) => { e.stopPropagation(); partsIn(i.id).forEach((p) => (p.locked = !locked)); emit(); } }, sprite(locked ? 2 : 1, "")),
+      i.k === "group" ? h("button", { ariaLabel: "Expand", onclick: (e) => { e.stopPropagation(); opened.has(i.id) ? opened.delete(i.id) : opened.add(i.id); lastTree = ""; drawExplorer(); } }, sprite(3, opened.has(i.id) ? "down" : "side")) : null);
+  };
+  const rename = (e, i) => { const t = h("input", { value: i.name, ariaLabel: "Name", onkeydown: (k) => { k.stopPropagation(); if (k.key === "Enter") t.blur(); }, onclick: (k) => k.stopPropagation(), onblur: () => { i.name = t.value.slice(0, 100) || i.name; lastTree = ""; emit(); } }); e.target.replaceWith(t); t.focus(); t.select(); };
+  walk(null, 0); $("explorer-list").replaceChildren(...rows); $("explorer-list").querySelector(".on")?.scrollIntoView({ block: "nearest" });
+}
 
-function say(message){ statusEl.textContent = message; }
-function updateCount(){ countEl.textContent = parts.length + (parts.length===1 ? " part" : " parts"); }
-function colorToHex(c){ return "#" + [c.r,c.g,c.b].map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,"0")).join(""); }
-function snapshot(){
-  return parts.map(m=>({
-    name:m.name, kind:m.metadata.kind, position:m.position.asArray(),
-    rotation:m.rotationQuaternion ? m.rotationQuaternion.toEulerAngles().asArray() : m.rotation.asArray(),
-    scaling:m.scaling.asArray(), color:colorToHex(m.material?.diffuseColor || Color3.White()),
-    material:m.metadata.materialName || "Plastic", anchored:!!m.metadata.anchored,
-    canCollide:m.metadata.canCollide !== false
-  }));
+/* ---------- where-am-I bar (F3X's scope HUD) ---------- */
+let hover = null;
+function drawHud() {
+  const mode = $("mode"); mode.classList.toggle("direct", S.direct); mode.title = `Selection mode (Shift-T): ${S.direct ? "Parts only" : "Groups and parts"}`; mode.setAttribute("aria-label", mode.title);
+  const chain = []; for (let i = get(hover && !coarse ? hover : S.focus) || get(S.scope); i; i = get(i.parent)) chain.unshift(i);
+  $("crumbs").replaceChildren(h("button", { textContent: "Workspace", className: S.scope ? "" : "scope", onclick: () => { S.scope = null; select([]); } }),
+    ...chain.map((i) => h("button", { textContent: i.name, className: i.id === S.scope ? "scope" : "", disabled: i.k === "part", title: i.k === "group" ? "Work inside this group" : "", onclick: () => { S.scope = i.id; select([]); } })));
 }
-function recordUndo(){
-  history.push(JSON.stringify(snapshot()));
-  if(history.length>60) history.shift();
-  future=[];
-  updateHistoryButtons();
+$("mode").onclick = () => { S.direct = !S.direct; emit(); notify(S.direct ? "Selecting single parts." : "Selecting whole groups."); };
+$("mode").firstElementChild.style.backgroundImage = `url(${img("4463020853")})`;
+
+/* ---------- layout: exact F3X positions on a computer, bottom-left on a phone ---------- */
+function relayout() {
+  const vv = window.visualViewport, W = innerWidth, H = innerHeight, vh = vv ? Math.min(H, vv.height) : H;
+  const k = coarse || W < 640 ? Math.max(0.9, Math.min(1.25, (W - 22) / 330, H / 300)) : 1;
+  document.documentElement.style.setProperty("--k", k); document.body.classList.toggle("short", H < 470 * k); document.body.classList.toggle("small", coarse || W < 640);
+  const t = tool(); if (!t) return;
+  const g = t.ui, el = g.el.style, small = document.body.classList.contains("small"); g.layout(W / k, H / k);
+  const p = small ? Math.min(k, (H - 48 - 38 - ($("hud").dataset.safe | 0)) / g.bottom()) : k, full = g.bottom() * p; // shrink a tall panel rather than cover the bars
+  el.transformOrigin = "0 0";
+  const kb = vh < H - 120 && !!vv; // the on-screen keyboard is open, so sit just above it
+  let x = parseFloat(el.left) * k, y = parseFloat(el.top) * k;
+  if (small) { x = 4; y = (kb ? vv.offsetTop + vh - 10 : H - 38 - ($("hud").dataset.safe | 0)) - full; }
+  y = kb ? y : Math.max(46, Math.min(y, H - full - 30)); Object.assign(el, { left: x + "px", top: y + "px", transform: `scale(${p})` });
 }
-function updateHistoryButtons(){ $("undo").disabled=!history.length; $("redo").disabled=!future.length; }
-function disposePhysics(mesh){
-  if(mesh.metadata?.aggregate){ mesh.metadata.aggregate.dispose(); mesh.metadata.aggregate=null; }
+setRelayout(() => relayout());
+const resize = () => { engine.resize(); $("hud").dataset.safe = parseInt(getComputedStyle($("hud")).paddingBottom) || 0; relayout(); };
+addEventListener("resize", resize); addEventListener("orientationchange", () => setTimeout(resize, 300)); visualViewport?.addEventListener("resize", relayout); visualViewport?.addEventListener("scroll", relayout);
+
+/* ---------- keep everything in step ---------- */
+let saveTimer = 0;
+const keep = () => { try { localStorage.setItem("f3x-workspace", JSON.stringify(toFile())); } catch { /* storage is full or blocked */ } };
+addEventListener("pagehide", keep); document.addEventListener("visibilitychange", () => document.hidden && keep());
+function outlines() {
+  const weld = tool()?.name === "Weld" && S.sel.length > 1, list = [];
+  for (const id of S.sel) { const b = boxOf(id); if (b) list.push({ id, size: b.size, pos: b.pos, rot: b.rot, color: weld && id === S.focus ? "#ffb000" : "#04afec" }); }
+  if (hover && !S.sel.includes(hover)) { const b = boxOf(hover); if (b) list.push({ id: "hover", size: b.size, pos: b.pos, rot: b.rot, color: "#04afec", alpha: 0.35 }); }
+  setOutlines(list);
 }
-function setPhysics(mesh){
-  if(!physicsReady || mesh.isDisposed()) return;
-  disposePhysics(mesh);
-  const aggregate = new PhysicsAggregate(mesh, mesh.metadata.shape || PhysicsShapeType.BOX, {
-    mass: mesh.metadata.anchored ? 0 : 1,
-    restitution: 0.05, friction: 0.7
-  }, scene);
-  mesh.metadata.aggregate = aggregate;
-  if(mesh.metadata.canCollide === false) aggregate.shape.filterMembershipMask = 0;
+function refresh() {
+  toolButtons.forEach((b, t) => { b.classList.toggle("on", t === tool()); b.setAttribute("aria-pressed", t === tool()); });
+  for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
+  $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
+  tool()?.update?.(); drawExplorer(); drawHud(); outlines();
+  clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
 }
-function materialFor(name, baseColor){
-  const mat = new StandardMaterial("Material_"+name+"_"+Math.random().toString(36).slice(2,7), scene);
-  mat.diffuseColor = baseColor.clone();
-  mat.specularColor = new Color3(0.15,0.15,0.15);
-  if(name==="Metal"){mat.specularColor=new Color3(0.85,0.85,0.85);mat.specularPower=96;}
-  if(name==="Glass"){mat.alpha=0.38;mat.specularColor=new Color3(0.95,0.95,0.95);}
-  if(name==="Neon"){mat.emissiveColor=baseColor.scale(0.8);mat.disableLighting=true;}
-  if(name==="Wood") mat.specularPower=12;
-  if(name==="Concrete"||name==="Fabric") mat.specularPower=8;
-  return mat;
-}
-function makePart(kind="Block", data=null){
-  let mesh;
-  const opts={width:2,height:2,depth:2};
-  if(kind==="Sphere") mesh=MeshBuilder.CreateSphere("Part",{diameter:2,segments:20},scene);
-  else if(kind==="Cylinder") mesh=MeshBuilder.CreateCylinder("Part",{height:2,diameter:2,tessellation:24},scene);
-  else mesh=MeshBuilder.CreateBox("Part",opts,scene);
-  mesh.position = data ? Vector3.FromArray(data.position) : new Vector3((parts.length%4)*2.8,3,0);
-  if(data?.rotation) mesh.rotation=Vector3.FromArray(data.rotation);
-  if(data?.scaling) mesh.scaling=Vector3.FromArray(data.scaling);
-  mesh.name=data?.name || kind;
-  const color=Color3.FromHexString(data?.color || "#4d9be8");
-  mesh.material=materialFor(data?.material || "Plastic",color);
-  mesh.metadata={kind,materialName:data?.material||"Plastic",anchored:data?.anchored??true,canCollide:data?.canCollide??true,shape:kind==="Sphere"?PhysicsShapeType.SPHERE:kind==="Cylinder"?PhysicsShapeType.CYLINDER:PhysicsShapeType.BOX,aggregate:null};
-  mesh.isPickable=true;
-  parts.push(mesh);
-  if(physicsReady) setPhysics(mesh);
-  updateCount();
-  return mesh;
-}
-function clearParts(){
-  for(const m of [...parts]){disposePhysics(m);m.dispose();}
-  parts.length=0;selected=null;gizmos.attachToMesh(null);updateCount();refreshInspector();
-}
-function restoreSnapshot(json){
-  const data=JSON.parse(json);
-  clearParts();
-  for(const d of data) makePart(d.kind||"Block",d);
-  if(parts.length) select(parts[0]);
-  updateCount();
-}
-function select(mesh){
-  if(selected && !selected.isDisposed()) selected.showBoundingBox=false;
-  selected=mesh && !mesh.isDisposed() ? mesh : null;
-  if(selected){
-    selected.showBoundingBox=true;
-    gizmos.attachToMesh(selected);
-    say(selected.name+" selected");
-  }else{
-    gizmos.attachToMesh(null);
-    say("No part selected");
-  }
-  configureGizmos();
-  refreshInspector();
-}
-function configureGizmos(){
-  gizmos.positionGizmoEnabled=!!selected && activeTool==="Move";
-  gizmos.scaleGizmoEnabled=!!selected && activeTool==="Resize";
-  gizmos.rotationGizmoEnabled=!!selected && activeTool==="Rotate";
-  gizmos.boundingBoxGizmoEnabled=false;
-  if(selected?.metadata.aggregate){
-    const editing=["Move","Resize","Rotate"].includes(activeTool);
-    selected.metadata.aggregate.body.setMotionType(editing ? PhysicsMotionType.ANIMATED :
-      (selected.metadata.anchored ? PhysicsMotionType.STATIC : PhysicsMotionType.DYNAMIC));
-  }
-}
-function setTool(tool){
-  activeTool=tool;weldFirst=null;
-  document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("active",b.dataset.tool===tool));
-  if(tool==="Anchor"&&selected){recordUndo();selected.metadata.anchored=!selected.metadata.anchored;setPhysics(selected);refreshInspector();say(selected.metadata.anchored?"Anchored":"Unanchored");}
-  else if(tool==="Collision"&&selected){recordUndo();selected.metadata.canCollide=!selected.metadata.canCollide;setPhysics(selected);refreshInspector();say(selected.metadata.canCollide?"Collision on":"Collision off");}
-  else if(tool==="Material"&&selected){$("prop-material").focus();say("Choose a material in Properties");}
-  else if(tool==="Weld"){say("Tap the first part, then the second part to weld them");}
-  else say(tool+" tool");
-  configureGizmos();
-}
-function refreshInspector(){
-  updatingInspector=true;
-  const empty=$("empty-selection"), props=$("properties");
-  empty.hidden=!!selected;props.hidden=!selected;
-  if(selected){
-    $("prop-name").value=selected.name;
-    $("pos-x").value=selected.position.x.toFixed(2);$("pos-y").value=selected.position.y.toFixed(2);$("pos-z").value=selected.position.z.toFixed(2);
-    $("size-x").value=(selected.scaling.x*2).toFixed(2);$("size-y").value=(selected.scaling.y*2).toFixed(2);$("size-z").value=(selected.scaling.z*2).toFixed(2);
-    $("prop-color").value=colorToHex(selected.material.diffuseColor);
-    $("prop-material").value=selected.metadata.materialName;
-    $("prop-anchored").checked=!!selected.metadata.anchored;
-    $("prop-collide").checked=selected.metadata.canCollide!==false;
-  }
-  updatingInspector=false;
-}
-function applyProperties(){
-  if(!selected||updatingInspector)return;
-  recordUndo();
-  selected.name=$("prop-name").value||"Part";
-  selected.position=new Vector3(+$("pos-x").value||0,+$("pos-y").value||0,+$("pos-z").value||0);
-  selected.scaling=new Vector3(Math.max(.05,(+$("size-x").value||2)/2),Math.max(.05,(+$("size-y").value||2)/2),Math.max(.05,(+$("size-z").value||2)/2));
-  const color=Color3.FromHexString($("prop-color").value);
-  selected.material=materialFor($("prop-material").value,color);
-  selected.metadata.materialName=$("prop-material").value;
-  selected.metadata.anchored=$("prop-anchored").checked;
-  selected.metadata.canCollide=$("prop-collide").checked;
-  setPhysics(selected);configureGizmos();refreshInspector();say("Properties updated");
-}
-function weld(a,b){
-  if(!a||!b||a===b)return;
-  if(!a.metadata.aggregate||!b.metadata.aggregate){say("Weld needs physics bodies");return;}
-  recordUndo();
-  try{
-    a.computeWorldMatrix(true); b.computeWorldMatrix(true);
-    const midpoint=Vector3.Center(a.getAbsolutePosition(),b.getAbsolutePosition());
-    const invA=a.getWorldMatrix().clone().invert(), invB=b.getWorldMatrix().clone().invert();
-    const pivotA=Vector3.TransformCoordinates(midpoint,invA);
-    const pivotB=Vector3.TransformCoordinates(midpoint,invB);
-    const axisA=Vector3.TransformNormal(Vector3.Right(),invA).normalize();
-    const axisB=Vector3.TransformNormal(Vector3.Right(),invB).normalize();
-    const joint=new LockConstraint(pivotA,pivotB,axisA,axisB,scene);
-    a.metadata.aggregate.body.addConstraint(b.metadata.aggregate.body,joint);
-    (a.metadata.welds ||= []).push({other:b.name,joint});
-    say("Weld created between "+a.name+" and "+b.name);
-  }catch(e){console.error(e);say("Weld could not be created on these parts");}
-}
-function onPicked(mesh){
-  if(activeTool==="Weld"){
-    if(!weldFirst){weldFirst=mesh;select(mesh);say("First part selected. Tap the second part.");}
-    else{weld(weldFirst,mesh);select(mesh);weldFirst=null;}
-    return;
-  }
-  select(mesh);
-  if(activeTool==="Anchor"||activeTool==="Collision")setTool(activeTool);
-}
-scene.onPointerObservable.add((pointerInfo)=>{
-  if(pointerInfo.type===8 && pointerInfo.pickInfo?.hit){
-    const mesh=pointerInfo.pickInfo.pickedMesh;
-    if(parts.includes(mesh)) onPicked(mesh);
+onChange(refresh);
+const use = (t) => { equip(t); refresh(); };
+toolButtons.forEach((b, t) => b.addEventListener("click", () => use(t)));
+
+/* ---------- pointer: tap to select, drag to look around, or drag a part ---------- */
+const ptr = new Map(); let g = null; const rect = $("rect");
+const multiKey = (e) => e.shiftKey || S.multi;
+const tapPick = (x, y) => pick(x, y);
+canvas.addEventListener("pointerdown", (e) => {
+  document.activeElement?.blur?.(); closeMenus(); canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptr.size === 2) { g?.drag?.end(); if (g?.rect) rect.hidden = true; cancelDrag(); g = { pinch: true }; return; }
+  if (ptr.size > 2) return;
+  const x = e.clientX, y = e.clientY; g = { x, y, lx: x, ly: y, button: e.button, moved: false };
+  if (e.button === 0) {
+    const hit = tapPick(x, y);
+    if (tool().name === "New Part" && e.pointerType === "mouse") { const p = tool().create(hit); if (p) { use("Move"); g.drag = tool().grab({ id: p.id, point: hit.point, normal: hit.normal }, false); g.done = true; } }
+    else if (tool().grab && hit) g.drag = tool().grab(hit, multiKey(e));
+    g.box = e.shiftKey && !g.drag;
   }
 });
-document.querySelectorAll(".tool").forEach(b=>b.addEventListener("click",()=>setTool(b.dataset.tool)));
-$("add-block").addEventListener("click",()=>{recordUndo();select(makePart("Block"));});
-$("add-sphere").addEventListener("click",()=>{recordUndo();select(makePart("Sphere"));});
-$("add-cylinder").addEventListener("click",()=>{recordUndo();select(makePart("Cylinder"));});
-$("delete-part").addEventListener("click",()=>{if(!selected)return;recordUndo();const m=selected;disposePhysics(m);parts.splice(parts.indexOf(m),1);m.dispose();select(null);updateCount();});
-$("inspector-toggle").addEventListener("click",()=>{$("inspector").classList.toggle("collapsed");$("inspector-toggle").textContent=$("inspector").classList.contains("collapsed")?"+":"−";});
-["prop-name","pos-x","pos-y","pos-z","size-x","size-y","size-z","prop-color","prop-material","prop-anchored","prop-collide"].forEach(id=>{
-  $(id).addEventListener("change",applyProperties);
-});
-$("undo").addEventListener("click",()=>{if(!history.length)return;future.push(JSON.stringify(snapshot()));restoreSnapshot(history.pop());updateHistoryButtons();});
-$("redo").addEventListener("click",()=>{if(!future.length)return;history.push(JSON.stringify(snapshot()));restoreSnapshot(future.pop());updateHistoryButtons();});
-$("save-json").addEventListener("click",()=>{
-  const payload={format:"f3x-browser-workspace",version:1,engine:"Babylon.js",parts:snapshot()};
-  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
-  const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="f3x-browser-workspace.json";a.click();URL.revokeObjectURL(url);
-});
-$("load-json").addEventListener("change",async e=>{
-  const file=e.target.files?.[0];if(!file)return;
-  try{const parsed=JSON.parse(await file.text());if(parsed.format!=="f3x-browser-workspace"||!Array.isArray(parsed.parts))throw new Error("Unsupported workspace format");recordUndo();restoreSnapshot(JSON.stringify(parsed.parts));say("Workspace imported");}
-  catch(err){say("Import failed: "+err.message);}e.target.value="";
-});
-engine.runRenderLoop(()=>scene.render());
-window.addEventListener("resize",()=>engine.resize());
-window.addEventListener("orientationchange",()=>setTimeout(()=>engine.resize(),250));
-
-(async()=>{
-  try{
-    const havok=await HavokPhysics();
-    scene.enablePhysics(new Vector3(0,-9.81,0),new HavokPlugin(true,havok));
-    new PhysicsAggregate(ground,PhysicsShapeType.BOX,{mass:0,friction:0.9},scene);
-    physicsReady=true;
-    for(const mesh of parts)setPhysics(mesh);
-    say("Ready · Havok physics enabled");
-  }catch(error){
-    console.error(error);
-    say("3D editor ready · physics unavailable on this device");
+canvas.addEventListener("pointermove", (e) => {
+  const p = ptr.get(e.pointerId); if (!p) { if (e.pointerType === "mouse") hoverAt = [e.clientX, e.clientY]; return; }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (g?.pinch) {
+    const o = [...ptr].find(([id]) => id !== e.pointerId)?.[1]; if (!o) return;
+    const a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); if (a > 5 && b > 5) zoom(a / b); pan(dx / 2, dy / 2);
+  } else if (g) {
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (e.pointerType === "mouse" ? 4 : 9)) return;
+    if (!g.moved) { g.moved = true; p.x = e.clientX; p.y = e.clientY; if (!g.drag) return; }
+    if (g.drag) g.drag.move(e.clientX, e.clientY);
+    else if (g.button === 1) pan(dx, dy);
+    else if (g.box) { rect.hidden = false; Object.assign(rect.style, { left: Math.min(g.x, e.clientX) + "px", top: Math.min(g.y, e.clientY) + "px", width: Math.abs(e.clientX - g.x) + "px", height: Math.abs(e.clientY - g.y) + "px" }); }
+    else orbit(dx, dy);
   }
-  const starter=makePart("Block");
-  starter.position=new Vector3(0,1,0);
-  select(starter);
-  updateHistoryButtons();
-})();
+  p.x = e.clientX; p.y = e.clientY;
+});
+function finish(e, cancelled) {
+  if (!ptr.delete(e.pointerId)) return; const a = g; if (ptr.size) return; g = null; if (!a || a.pinch) return;
+  a.drag?.end();
+  if (a.box && a.moved) { rect.hidden = true; const [x0, x1] = [a.x, e.clientX].sort((p, q) => p - q), [y0, y1] = [a.y, e.clientY].sort((p, q) => p - q); select([...S.sel, ...all("part").filter((p) => { if (p.locked) return false; const s = project(V(p.pos)); return s.depth > 0 && s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1; }).map((p) => targetOf(p.id))]); return; }
+  if (a.moved || a.done || cancelled || a.button !== 0) return;
+  const hit = tapPick(a.x, a.y);
+  if (tool().name === "New Part") { if (tool().create(hit)) use("Move"); return; }
+  if (e.altKey && hit?.id) { const t = targetOf(hit.id); if (get(t).k === "group") { S.scope = t; select([]); return; } }
+  if (!hit?.id || get(hit.id).locked) { clickSelect(null, multiKey(e)); return; }
+  clickSelect(targetOf(hit.id), multiKey(e)); if (S.sel.includes(targetOf(hit.id))) { tool().clicked?.(hit, multiKey(e)); refresh(); }
+}
+canvas.addEventListener("pointerup", (e) => finish(e, false)); canvas.addEventListener("pointercancel", (e) => finish(e, true));
+canvas.addEventListener("pointerleave", () => { hoverAt = null; if (hover) { hover = null; refreshHover(); } });
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0025)); }, { passive: false });
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("dblclick", (e) => { const p = pick(e.clientX, e.clientY); if (p) { view.target.copyFrom(p.point); placeCamera(); } });
+for (const n of ["gesturestart", "gesturechange"]) document.addEventListener(n, (e) => e.preventDefault()); // Safari's page zoom
+let hoverAt = null; const refreshHover = () => { outlines(); drawHud(); };
+
+/* ---------- keyboard ---------- */
+const down = new Set(), typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+const PAD = { Numpad8: "Top", Numpad2: "Bottom", Numpad1: "Back", Numpad9: "Front", Numpad4: "Left", Numpad6: "Right" };
+function selectInside() { // Shift-K: parts sitting inside the selected ones
+  const sel = selParts(), ids = sel.map((p) => p.id), axes = [Vector3.Right(), Vector3.Up(), new Vector3(0, 0, 1)];
+  const inside = all("part").filter((p) => !ids.includes(p.id) && !p.locked && sel.some((o) => { const m = Matrix.Compose(Vector3.One(), Q(o.rot), V(o.pos)).invert(), c = Vector3.TransformCoordinates(V(p.pos), m).asArray(); return axes.every((_, i) => Math.abs(c[i]) <= o.size[i] / 2 + 0.01); }));
+  select(inside.map((p) => p.id));
+}
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { document.querySelector(".manual")?.remove(); closeMenus(); return; }
+  if (typing() || e.altKey) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
+  if (mod) { if (k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === "y") { e.preventDefault(); redo(); } return; }
+  if (PAD[e.code] && tool().nudge) { e.preventDefault(); if (S.sel.length) tool().nudge(PAD[e.code], e.shiftKey ? -1 : 1); return; }
+  if (e.shiftKey) { if (act[k] && !e.repeat) { e.preventDefault(); act[k](); } return; }
+  if (k === "delete" || k === "backspace") { e.preventDefault(); removeSelection(); return; }
+  if (k === "enter" && !/BUTTON|A/.test(document.activeElement?.tagName)) { if (S.sel.length || tool().nudge) tool().enter?.(); return; }
+  if (k === "-") { const t = tool().ui; try { t.$("IncrementOption.Increment.TextBox").el.focus(); e.preventDefault(); } catch { /* this tool has no increment */ } return; }
+  if (k === "r" && tool().copyFrom) { if (hoverAt) tool().copyFrom(pick(...hoverAt)?.id); return; }
+  if ("wasdqe".includes(k)) { down.add(k); return; }
+  const t = TOOLS.find((x) => x.key === k); if (t && !e.repeat) use(t);
+});
+addEventListener("keyup", (e) => down.delete(e.key.toLowerCase())); addEventListener("blur", () => down.clear());
+
+/* ---------- every frame ---------- */
+let tick = 0;
+engine.runRenderLoop(() => {
+  const dt = Math.min(0.1, engine.getDeltaTime() / 1000);
+  if (down.size) { const s = dt * Math.max(8, view.dist * 0.9), f = new Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw)), r = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw)), ax = (a, b) => (down.has(a) - down.has(b)) * s; view.target.addInPlace(f.scale(ax("w", "s"))).addInPlace(r.scale(ax("d", "a"))).addInPlaceFromFloats(0, ax("e", "q"), 0); placeCamera(); }
+  readPhysics(); updateHandles();
+  for (const id of S.sel) { const b = boxOf(id); if (b) moveOutline(id, b); }
+  if (++tick % 6 === 0) {
+    if (selParts().some((p) => !p.anchored) || dragging() || g?.drag) { tool()?.update?.(); if (S.sel.some((id) => get(id)?.k === "group") || tool()?.name === "Resize") outlines(); }
+    if (hoverAt && !ptr.size && !dragging()) { const hit = pick(...hoverAt), id = hit?.id && !get(hit.id)?.locked ? targetOf(hit.id) : null; if (id !== hover) { hover = id; refreshHover(); } }
+  }
+  scene.render();
+});
+
+/* ---------- start ---------- */
+let restored = false;
+try { const s = JSON.parse(localStorage.getItem("f3x-workspace")); if (s?.items?.length) { fromFile(s, { history: false }); restored = true; } } catch { /* nothing usable saved */ }
+if (!restored) {
+  const P = (name, shape, size, pos, color, material, more) => ({ k: "part", name, shape, size, pos, color, material, ...more });
+  fromFile({ format: "f3x-browser-workspace", items: [P("Bricks", "Normal", [8, 4, 1], [0, 2, -3], "#a05f35", "Brick"), P("Planks", "Normal", [8, 0.5, 5], [0, 0.25, 0], "#b08a5b", "Wood Planks"), P("Ramp", "Wedge", [4, 2, 4], [6, 1, 0], "#7d8a93", "Diamond Plate", { rot: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }), P("Marble Ball", "Ball", [2, 2, 2], [-2, 1.5, 0], "#e6e3dc", "Marble")] }, { history: false });
+}
+use("Move"); resize(); $("loading").remove();
+texturesReady.then(() => sync(all("part").map((p) => p.id)));
+startPhysics().then(() => { sync(all("part").map((p) => p.id)); }).catch((e) => { console.error(e); notify("Physics isn't available in this browser. Building still works.", "error"); });
+window.f3x = { S, get, equip: use, select, fromFile, toFile, selParts, project, V, physicsReady, camera };
