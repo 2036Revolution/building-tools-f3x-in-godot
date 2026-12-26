@@ -51,6 +51,9 @@ function exportDialog() {
 const explorer = $("explorer"), opened = new Set(); let lastTree = "";
 function toggleExplorer() { explorer.hidden = !explorer.hidden; lastTree = ""; refresh(); }
 $("explorer-close").onclick = toggleExplorer; $("explorer-close").style.backgroundImage = `url(${img("2244452978")})`;
+// Column and row of each class in F3X's icon sheet (ItemRow.ClassIcons); every other part type uses the Part icon.
+const CLASS_ICONS = { Model: [3, 1], Folder: [8, 8], Seat: [6, 4], "Vehicle Seat": [6, 4], Spawn: [6, 3] };
+const classIcon = (i) => { const [x, y] = CLASS_ICONS[i.k === "part" ? i.shape : i.type] || [2, 1]; return h("i", { className: "ico", style: { backgroundImage: `url(${img("2245672825")})`, backgroundPosition: `${((x - 1) / 9) * 100}% ${((y - 1) / 9) * 100}%` } }); };
 function drawExplorer() {
   if (explorer.hidden) return;
   const sig = JSON.stringify([[...S.items.values()].map((i) => [i.id, i.name, i.parent, i.locked]), S.sel, [...opened]]); if (sig === lastTree) return; lastTree = sig;
@@ -59,7 +62,7 @@ function drawExplorer() {
   const row = (i, d) => {
     const locked = i.k === "part" ? i.locked : partsIn(i.id).length > 0 && partsIn(i.id).every((p) => p.locked), sprite = (n, cls) => h("i", { className: "sp " + cls, style: { backgroundImage: `url(${img("2244452978")})`, backgroundPosition: `${(n * 100) / 3}% 0` } });
     const name = h("span", { className: "nm", textContent: i.name, ondblclick: (e) => rename(e, i) });
-    return h("div", { className: "er" + (S.sel.includes(i.id) ? " on" : ""), style: { paddingLeft: 5 + 10 * d + "px" }, onclick: (e) => clickSelect(i.id, e.shiftKey || S.multi) }, h("i", { className: "ico " + (i.k === "part" ? "part" : i.type) }), name,
+    return h("div", { className: "er" + (S.sel.includes(i.id) ? " on" : ""), style: { paddingLeft: 5 + 10 * d + "px" }, onclick: (e) => clickSelect(i.id, e.shiftKey || S.multi) }, classIcon(i), name,
       h("button", { ariaLabel: locked ? "Unlock" : "Lock", className: locked ? "lk" : "", onclick: (e) => { e.stopPropagation(); partsIn(i.id).forEach((p) => (p.locked = !locked)); emit(); } }, sprite(locked ? 2 : 1, "")),
       i.k === "group" ? h("button", { ariaLabel: "Expand", onclick: (e) => { e.stopPropagation(); opened.has(i.id) ? opened.delete(i.id) : opened.add(i.id); lastTree = ""; drawExplorer(); } }, sprite(3, opened.has(i.id) ? "down" : "side")) : null);
   };
