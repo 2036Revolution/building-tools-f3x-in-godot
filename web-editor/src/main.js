@@ -2,8 +2,8 @@ import "./style.css";
 import HavokPhysics from "@babylonjs/havok";
 import {
   ArcRotateCamera, Color3, Color4, Engine, GizmoManager, HemisphericLight,
-  DirectionalLight, LockConstraint, MeshBuilder, PhysicsAggregate,
-  PhysicsMotionType, PhysicsShapeType, Scene, StandardMaterial, Vector3
+  DirectionalLight, HavokPlugin, LockConstraint, MeshBuilder, PhysicsAggregate,
+  PhysicsShapeType, Scene, StandardMaterial, Vector3
 } from "@babylonjs/core";
 
 const $ = (id) => document.getElementById(id);
@@ -196,7 +196,14 @@ function weld(a,b){
   if(!a.metadata.aggregate||!b.metadata.aggregate){say("Weld needs physics bodies");return;}
   recordUndo();
   try{
-    const joint=new LockConstraint(Vector3.Zero(),Vector3.Zero(),new Vector3(1,0,0),new Vector3(1,0,0),scene);
+    a.computeWorldMatrix(true); b.computeWorldMatrix(true);
+    const midpoint=Vector3.Center(a.getAbsolutePosition(),b.getAbsolutePosition());
+    const invA=a.getWorldMatrix().clone().invert(), invB=b.getWorldMatrix().clone().invert();
+    const pivotA=Vector3.TransformCoordinates(midpoint,invA);
+    const pivotB=Vector3.TransformCoordinates(midpoint,invB);
+    const axisA=Vector3.TransformNormal(Vector3.Right(),invA).normalize();
+    const axisB=Vector3.TransformNormal(Vector3.Right(),invB).normalize();
+    const joint=new LockConstraint(pivotA,pivotB,axisA,axisB,scene);
     a.metadata.aggregate.body.addConstraint(b.metadata.aggregate.body,joint);
     (a.metadata.welds ||= []).push({other:b.name,joint});
     say("Weld created between "+a.name+" and "+b.name);
@@ -238,7 +245,6 @@ $("load-json").addEventListener("change",async e=>{
   try{const parsed=JSON.parse(await file.text());if(parsed.format!=="f3x-browser-workspace"||!Array.isArray(parsed.parts))throw new Error("Unsupported workspace format");recordUndo();restoreSnapshot(JSON.stringify(parsed.parts));say("Workspace imported");}
   catch(err){say("Import failed: "+err.message);}e.target.value="";
 });
-scene.onPointerObservable.add((pi)=>{if(pi.type===1&&selected){recordUndo();}});
 engine.runRenderLoop(()=>scene.render());
 window.addEventListener("resize",()=>engine.resize());
 window.addEventListener("orientationchange",()=>setTimeout(()=>engine.resize(),250));
@@ -246,7 +252,7 @@ window.addEventListener("orientationchange",()=>setTimeout(()=>engine.resize(),2
 (async()=>{
   try{
     const havok=await HavokPhysics();
-    scene.enablePhysics(new Vector3(0,-9.81,0),new (await import("@babylonjs/core")).HavokPlugin(true,havok));
+    scene.enablePhysics(new Vector3(0,-9.81,0),new HavokPlugin(true,havok));
     physicsReady=true;
     for(const mesh of parts)setPhysics(mesh);
     say("Ready · Havok physics enabled");
