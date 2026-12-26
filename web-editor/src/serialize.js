@@ -52,11 +52,12 @@ export function serialize(items) {
 
 /* ---------- importing: InflateBuildData in the same module, giving the editor's own items ---------- */
 const flip = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
-const TYPE = flip(TYPES), FACE = flip(NORMAL_ID), SURF = flip(SURFACE), MESH = flip(MESH_TYPE), MAT = flip(MATERIAL);
-const SHAPE = { WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" };
-const PART_SHAPE = { 0: "Ball", 1: "Normal", 2: "Cylinder", 3: "Wedge", 4: "Corner" };
-const hex = (r, g, b) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, +v || 0)) * 255).toString(16).padStart(2, "0")).join("");
-function quaternion([a, b, c, d, e, f, g, h, i]) { // rotation numbers back to x, y, z, w
+const TYPE = flip(TYPES);
+export const FACE = flip(NORMAL_ID), SURF = flip(SURFACE), MESH = flip(MESH_TYPE), MAT = flip(MATERIAL);
+export const SHAPE = { WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" };
+export const PART_SHAPE = { 0: "Ball", 1: "Normal", 2: "Cylinder", 3: "Wedge", 4: "Corner" };
+export const hex = (r, g, b) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, +v || 0)) * 255).toString(16).padStart(2, "0")).join("");
+export function quaternion([a, b, c, d, e, f, g, h, i]) { // rotation numbers back to x, y, z, w
   const t = a + e + i;
   if (t > 0) { const s = 2 * Math.sqrt(t + 1); return [(h - f) / s, (c - g) / s, (d - b) / s, s / 4]; }
   if (a > e && a > i) { const s = 2 * Math.sqrt(1 + a - e - i); return [s / 4, (b + d) / s, (c + g) / s, (h - f) / s]; }

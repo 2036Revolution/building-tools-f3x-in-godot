@@ -3,7 +3,7 @@ import "./style.css";
 import { closeMenus, h, img, manualWindow, notify } from "./gui.js";
 import { Q, V, camera, canvas, engine, orbit, pan, physicsReady, pick, placeCamera, project, scene, setOutlines, moveOutline, startPhysics, texturesReady, view, zoom } from "./world.js";
 import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile, get, group, onChange, partsIn, play, readPhysics, redo, redoStack, removeSelection, select, selParts, stop, sync, targetOf, toFile, undo, undoStack, ungroup } from "./core.js";
-import { openExport, openImport } from "./export.js";
+import { lossNotes, openExport, openImport, readBuild } from "./export.js";
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -37,7 +37,14 @@ $("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Worksp
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
+  try {
+    if (/\.rbxm$/i.test(f.name)) { // a Roblox model is added to the workspace, like an import
+      const b = await readBuild(new Uint8Array(await f.arrayBuffer())).catch((e) => { throw e instanceof SyntaxError ? new Error("it isn't a Roblox model file.") : e; }), n = b.items.filter((i) => i.k === "part").length;
+      if (!n) throw new Error("it has no parts in it.");
+      fromFile({ format: "f3x-browser-workspace", items: b.items }, { replace: false }); notify([`Added ${n} part${n > 1 ? "s" : ""}.`, ...lossNotes(b)].join(" ")); return;
+    }
+    fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one.");
+  } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
 };
 $("import").onclick = () => openImport({ add: (items) => { fromFile({ format: "f3x-browser-workspace", items }, { replace: false }); notify("Imported. Undo removes it."); } });
 $("play").onclick = () => {

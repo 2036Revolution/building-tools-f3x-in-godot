@@ -55,11 +55,17 @@ async function upload(site, json) {
   if (!reply?.success || !reply.id) throw new Error("An error occurred — please try again.");
   return { id: codeOf(reply.id), buildverse: /Buildverse Code:/.test(reply.id) };
 }
+// A build is either F3X's JSON or a Roblox model file, which is what the Buildverse plugin's serializer makes.
+export async function readBuild(bytes) {
+  const { isRbxm, readRbxm } = await import("./rbxm.js");
+  return isRbxm(bytes) ? readRbxm(bytes) : deserialize(JSON.parse(new TextDecoder().decode(bytes)));
+}
+export const lossNotes = (b) => [b.materials && `${b.materials} part${b.materials > 1 ? "s use materials" : " uses a material"} this editor doesn't have, so Plastic was used.`, b.meshes && `${b.meshes} Roblox mesh${b.meshes > 1 ? "es" : ""} can't be downloaded here, so add a link with the Mesh tool.`, b.blocks && `${b.blocks} MeshPart${b.blocks > 1 ? "s" : ""} or union${b.blocks > 1 ? "s" : ""} can't be shown here, so plain blocks were used.`].filter(Boolean);
 async function download(site, code) {
   const r = await call({ name: site.name, url: `${site.url}/${code}` });
   if (r.status === 404) throw new Error(`${site.name} has no build with the code ${code}.`);
   if (!r.ok) throw new Error(`${site.name} isn't responding — please try again later.`);
-  try { return deserialize(await r.json()); } catch (e) { console.warn(e); throw new Error(`${site.name} sent something this editor can't read.`); }
+  try { return await readBuild(new Uint8Array(await r.arrayBuffer())); } catch (e) { console.warn(e); throw new Error(`${site.name} sent something this editor can't read.`); }
 }
 
 export function openExport({ items, download: saveFile, copy }) {
@@ -95,7 +101,7 @@ export function openImport({ add }) {
       if (!parts) throw new Error("That build has no parts in it.");
       if (!el.isConnected) return; // closed while loading
       add(b.items);
-      const lost = [b.materials && `${b.materials} part${b.materials > 1 ? "s use materials" : " uses a material"} this editor doesn't have, so Plastic was used.`, b.meshes && `${b.meshes} Roblox mesh${b.meshes > 1 ? "es" : ""} can't be downloaded here, so add a link with the Mesh tool.`].filter(Boolean);
+      const lost = lossNotes(b);
       if (lost.length) say(`Imported ${parts} part${parts > 1 ? "s" : ""}.`, ...lost.map(small)); else el.remove();
     } catch (e) { start(e.message); }
   }
