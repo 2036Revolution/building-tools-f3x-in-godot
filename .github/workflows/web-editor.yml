@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
         working-directory: web-editor
+      - name: Test import and export helpers
+        run: npm test
+        working-directory: web-editor
       - name: Build editor
         run: npm run build
         working-directory: web-editor
