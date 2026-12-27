@@ -6,7 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { downloadText, workspaceToLuau, workspaceFromLuau, workspaceFromJSON, importCloudBuild } from "./io.js";
+import { downloadText, workspaceToLuau, workspaceFromLuau, workspaceFromJSON, importCloudBuild, exportCloudBuild } from "./io.js";
 import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
@@ -79,10 +79,28 @@ function transferDialog(kind) {
       choice("Cloud website", () => {
         body.querySelector(".io-cloud")?.remove();
         const panel = h("div", { className: "io-cloud" });
-        const detail = h("p", { className: "manual-note", textContent: "Select the destination. Cloud upload is not active until the provider's real upload endpoint and request format are verified." });
+        const detail = h("p", { className: "manual-note", textContent: "Choose a cloud provider." });
         const providers = h("div", { className: "io-provider" },
-          h("button", { className: "go", textContent: "Valencel", onclick: () => { detail.textContent = "Valencel · apis.valencel.com — the uploaded BJGottaGo reference confirms its GET/import route, but does not establish a matching upload endpoint."; } }),
-          h("button", { className: "go", textContent: "F3XTeam (legacy)", onclick: () => { detail.textContent = "F3XTeam — retained as a separate legacy provider. Its current upload endpoint and browser compatibility still need verification."; } })
+          h("button", { className: "go", textContent: "Valencel", onclick: () => {
+            panel.replaceChildren(h("p", { className: "manual-note", textContent: "Valencel · apis.valencel.com — the reference confirms GET /bt/export/{code}, but not a POST upload route. No upload request was sent." }));
+          } }),
+          h("button", { className: "go", textContent: "F3XTeam (legacy)", onclick: () => {
+            const userId = h("input", { className: "io-code", type: "number", min: "1", step: "1", placeholder: "Your Roblox user ID", ariaLabel: "Roblox user ID" });
+            const status = h("p", { className: "manual-note", textContent: "F3XTeam's original API uses POST /bt/export with F3X v3 JSON. Browser HTTPS/CORS support is not guaranteed." });
+            const upload = h("button", { className: "go", textContent: "Upload build", onclick: async () => {
+              upload.disabled = true; upload.textContent = "Uploading…";
+              try {
+                const code = await exportCloudBuild("f3xteam", data, userId.value);
+                const result = h("input", { className: "io-code", value: code, readOnly: true, ariaLabel: "F3XTeam creation code" });
+                const copy = h("button", { className: "go", textContent: "Copy creation code", onclick: () => {
+                  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(() => notify("Creation code copied.")).catch(() => { result.select(); document.execCommand("copy"); notify("Select and copy the creation code."); });
+                  else { result.select(); document.execCommand("copy"); notify("Creation code copied."); }
+                }});
+                panel.replaceChildren(h("p", { className: "manual-note", textContent: "F3XTeam returned this creation code:" }), result, copy);
+              } catch (error) { status.textContent = error.message; upload.disabled = false; upload.textContent = "Try again"; }
+            }});
+            panel.replaceChildren(h("p", { className: "manual-note", textContent: "F3XTeam · legacy provider" }), userId, upload, status);
+          } })
         );
         panel.append(providers, detail); body.append(panel);
       }),
