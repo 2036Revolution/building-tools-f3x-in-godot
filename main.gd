@@ -109,8 +109,8 @@ func _ui():
  dock.anchor_bottom=.6
  dock.offset_left=-80
  dock.offset_right=-10
- dock.offset_top=-192
- dock.offset_bottom=192
+ dock.offset_top=-225
+ dock.offset_bottom=225
  var dock_style=_style(Color(0,0,0,.8))
  dock_style.content_margin_left=0
  dock_style.content_margin_right=0
@@ -174,7 +174,7 @@ func _ui():
  clear_all_button.pressed.connect(_clear_all)
  selection_row.add_child(clear_all_button)
  frame_select_button=Button.new()
- frame_select_button.text="Multi-select 2 · Drag Frame"
+ frame_select_button.text="Multi-select 2"
  frame_select_button.tooltip_text="Drag a rectangle over the 3D view to select every part covered by the frame"
  frame_select_button.toggle_mode=true
  frame_select_button.custom_minimum_size=Vector2(70,30)
