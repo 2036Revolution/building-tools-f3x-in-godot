@@ -60,7 +60,7 @@ function transferDialog(kind) {
   const body = h("div", {});
   const heading = h("div", { className: "io-heading", textContent: kind === "export" ? "Export" : "Import" });
   const detail = h("p", { textContent: kind === "export" ? count + " part" + (count === 1 ? "" : "s") + " in this export." : "Choose the format you want to import." });
-  const note = h("p", { className: "manual-note", textContent: "JSON is the editor's native workspace format. Luau creates Roblox Instance.new() code and includes safe workspace metadata for re-import." });
+  const note = h("p", { className: "manual-note", textContent: "JSON is the editor's native workspace format and can also import F3X v3 JSON. Luau creates Roblox Instance.new() code with safe metadata for re-import." });
   const choices = h("div", { className: "io-choices" });
     const showInfo = (title, message) => {
     body.querySelector(".io-detail")?.remove();
@@ -77,7 +77,14 @@ function transferDialog(kind) {
       choice("JSON file", () => { downloadText(JSON.stringify(data, null, 2), "f3x-export.json", "application/json;charset=utf-8"); notify("JSON export downloaded."); el.remove(); }),
       choice("Luau script", () => { downloadText(workspaceToLuau(data), "f3x-export.luau"); notify("Luau script downloaded."); el.remove(); }),
       choice("Cloud website", () => {
-        showInfo("Cloud providers", "Valencel (apis.valencel.com) and F3XTeam are listed as separate providers, but the matching upload endpoint and browser request requirements have not yet been verified. No upload request will be guessed.");
+        body.querySelector(".io-cloud")?.remove();
+        const panel = h("div", { className: "io-cloud" });
+        const detail = h("p", { className: "manual-note", textContent: "Select the destination. Cloud upload is not active until the provider's real upload endpoint and request format are verified." });
+        const providers = h("div", { className: "io-provider" },
+          h("button", { className: "go", textContent: "Valencel", onclick: () => { detail.textContent = "Valencel · apis.valencel.com — the uploaded BJGottaGo reference confirms its GET/import route, but does not establish a matching upload endpoint."; } }),
+          h("button", { className: "go", textContent: "F3XTeam (legacy)", onclick: () => { detail.textContent = "F3XTeam — retained as a separate legacy provider. Its current upload endpoint and browser compatibility still need verification."; } })
+        );
+        panel.append(providers, detail); body.append(panel);
       }),
       choice("RBXM model", () => {
         showInfo("RBXM", "A genuine binary .rbxm writer must be validated before enabling this. The editor will not rename JSON or XML files to .rbxm.");
