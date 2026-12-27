@@ -65,13 +65,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web-editor/package.json
+          cache-dependency-path: web-editor/package-lock.json
       - name: Install editor dependencies
         working-directory: web-editor
-        run: npm install --no-audit --no-fund
+        run: npm ci
       - name: Check JavaScript syntax
         working-directory: web-editor
         run: for f in src/*.js; do node --check "$f"; done
+      - name: Test import and export helpers
+        working-directory: web-editor
+        run: npm test
       - name: Build editor
         working-directory: web-editor
         run: npm run build
