@@ -35,7 +35,7 @@ const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a })
 /* ---------- top bar ---------- */
 const save = (data, name) => { const u = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); h("a", { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
 $("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Workspace saved as a file."); };
-$("open").onclick = () => $("file").click();
+$("open").onclick = () => { $("file").accept = ".json,.lua,.luau,.rbxm,application/json,text/plain,application/octet-stream"; $("file").click(); };
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
