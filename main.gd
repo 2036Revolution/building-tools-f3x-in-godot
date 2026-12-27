@@ -20,6 +20,14 @@ var selected: Node3D
 var selected_items: Array[Node3D] = []
 var tool_buttons := {}
 var action_buttons := {}
+var clear_all_button: Button
+var multi_select_button: Button
+var frame_select_button: Button
+var multi_select_enabled := false
+var frame_select_enabled := false
+var frame_dragging := false
+var frame_start := Vector2.ZERO
+var selection_frame: Panel
 var tool_windows := {}
 var explorer: PanelContainer
 var inspector: PanelContainer
@@ -101,8 +109,8 @@ func _ui():
  dock.anchor_bottom=.6
  dock.offset_left=-80
  dock.offset_right=-10
- dock.offset_top=-192
- dock.offset_bottom=192
+ dock.offset_top=-225
+ dock.offset_bottom=225
  var dock_style=_style(Color(0,0,0,.8))
  dock_style.content_margin_left=0
  dock_style.content_margin_right=0
@@ -147,6 +155,32 @@ func _ui():
  _action(actions,"Export · Shift-P","141741337","142074569",_export)
  _action(actions,"Clone · Shift-C","142073926","142074563",_clone)
  _action(actions,"Explorer · Shift-H","2326621485","",_toggle_explorer)
+ var selection_row=HBoxContainer.new()
+ selection_row.add_theme_constant_override("separation",2)
+ col.add_child(selection_row)
+ multi_select_button=Button.new()
+ multi_select_button.text="Multi"
+ multi_select_button.tooltip_text="Multi-select: click individual parts to add or remove them"
+ multi_select_button.toggle_mode=true
+ multi_select_button.custom_minimum_size=Vector2(34,32)
+ multi_select_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ multi_select_button.toggled.connect(_set_multi_select)
+ selection_row.add_child(multi_select_button)
+ clear_all_button=Button.new()
+ clear_all_button.text="Clear"
+ clear_all_button.tooltip_text="Clear all created parts"
+ clear_all_button.custom_minimum_size=Vector2(34,32)
+ clear_all_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ clear_all_button.pressed.connect(_clear_all)
+ selection_row.add_child(clear_all_button)
+ frame_select_button=Button.new()
+ frame_select_button.text="Multi-select 2"
+ frame_select_button.tooltip_text="Drag a rectangle over the 3D view to select every part covered by the frame"
+ frame_select_button.toggle_mode=true
+ frame_select_button.custom_minimum_size=Vector2(70,30)
+ frame_select_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ frame_select_button.toggled.connect(_set_frame_select)
+ col.add_child(frame_select_button)
  var about=HBoxContainer.new()
  about.custom_minimum_size=Vector2(70,32)
  col.add_child(about)
@@ -188,7 +222,34 @@ func _ui():
  inspector.visible=false
  inspector.add_theme_stylebox_override("panel",_style(Color("#202630")))
  ui_layer.add_child(inspector)
+ selection_frame=Panel.new()
+ selection_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ selection_frame.visible=false
+ selection_frame.z_index=100
+ var frame_style=StyleBoxFlat.new()
+ frame_style.bg_color=Color(0.18,0.55,1.0,0.20)
+ frame_style.border_color=Color(0.35,0.72,1.0,0.95)
+ frame_style.set_border_width_all(2)
+ selection_frame.add_theme_stylebox_override("panel",frame_style)
+ ui_layer.add_child(selection_frame)
  _update_tool_buttons()
+
+func _set_multi_select(enabled:bool):
+ multi_select_enabled=enabled
+ if enabled and frame_select_enabled:
+  frame_select_enabled=false
+  frame_select_button.button_pressed=false
+ _status("Multi-select enabled" if enabled else "Multi-select disabled")
+
+func _set_frame_select(enabled:bool):
+ frame_select_enabled=enabled
+ if enabled and multi_select_enabled:
+  multi_select_enabled=false
+  multi_select_button.button_pressed=false
+ if not enabled:
+  frame_dragging=false
+  selection_frame.visible=false
+ _status("Drag-frame selection enabled" if enabled else "Drag-frame selection disabled")
 
 func _style(c:Color)->StyleBoxFlat:
  var s=StyleBoxFlat.new()
@@ -221,6 +282,7 @@ func _status(t:String):
  _update_action_buttons()
 
 func _update_action_buttons():
+ if is_instance_valid(clear_all_button): clear_all_button.disabled=parts.is_empty()
  if action_buttons.is_empty(): return
  var can_select=not _targets().is_empty()
  var states={"Undo · Shift-Z":undo_stack.size()>1,"Redo · Shift-Y":not redo_stack.is_empty(),"Delete · Shift-X":can_select,"Export · Shift-P":can_select,"Clone · Shift-C":can_select,"Explorer · Shift-H":true}
@@ -435,16 +497,82 @@ func _unhandled_input(e):
   elif e.button_index==MOUSE_BUTTON_MIDDLE: pan=e.pressed
   elif e.button_index==MOUSE_BUTTON_WHEEL_UP and e.pressed: distance=max(2.0,distance*.88); _camera()
   elif e.button_index==MOUSE_BUTTON_WHEEL_DOWN and e.pressed: distance=min(300.0,distance*1.13); _camera()
-  elif e.button_index==MOUSE_BUTTON_LEFT and e.pressed and not orbit and not pan: _click(e.position)
+  elif e.button_index==MOUSE_BUTTON_LEFT and e.pressed and not orbit and not pan:
+   if frame_select_enabled: _begin_frame_selection(e.position)
+   else: _click(e.position)
+  elif e.button_index==MOUSE_BUTTON_LEFT and not e.pressed and frame_dragging:
+   _finish_frame_selection(e.position)
  if e is InputEventMouseMotion:
-  if orbit:
+  if frame_dragging:
+   _update_frame_selection(e.position)
+  elif orbit:
    yaw-=e.relative.x*.005
    pitch=clamp(pitch-e.relative.y*.005,deg_to_rad(-85),deg_to_rad(-5))
    _camera()
   elif pan:
    pivot+=(-camera.global_basis.x*e.relative.x+camera.global_basis.y*e.relative.y)*distance*.0018
    _camera()
+ if e is InputEventScreenTouch:
+  if e.pressed and frame_select_enabled: _begin_frame_selection(e.position)
+  elif not e.pressed and frame_dragging: _finish_frame_selection(e.position)
+ if e is InputEventScreenDrag and frame_dragging:
+  _update_frame_selection(e.position)
  if e is InputEventKey and e.pressed and not e.echo: _hotkey(e)
+
+func _begin_frame_selection(pos:Vector2):
+ frame_dragging=true
+ frame_start=pos
+ selection_frame.position=pos
+ selection_frame.size=Vector2.ZERO
+ selection_frame.visible=true
+
+func _update_frame_selection(pos:Vector2):
+ if not frame_dragging: return
+ var rect=Rect2(frame_start,pos-frame_start).abs()
+ selection_frame.position=rect.position
+ selection_frame.size=rect.size
+
+func _finish_frame_selection(pos:Vector2):
+ if not frame_dragging: return
+ _update_frame_selection(pos)
+ var rect=Rect2(frame_start,pos-frame_start).abs()
+ frame_dragging=false
+ selection_frame.visible=false
+ if rect.size.x<4 or rect.size.y<4: return
+ _select_parts_in_screen_rect(rect)
+
+func _select_parts_in_screen_rect(rect:Rect2):
+ var found:Array[Node3D]=[]
+ for part in parts:
+  if not is_instance_valid(part): continue
+  var geometry=part.get_node_or_null("Geometry") as MeshInstance3D
+  if geometry==null: continue
+  var world_aabb=geometry.global_transform * geometry.get_aabb()
+  var screen_min=Vector2(INF,INF)
+  var screen_max=Vector2(-INF,-INF)
+  var has_front_corner=false
+  for x in [world_aabb.position.x,world_aabb.end.x]:
+   for y in [world_aabb.position.y,world_aabb.end.y]:
+    for z in [world_aabb.position.z,world_aabb.end.z]:
+     var corner=Vector3(x,y,z)
+     if camera.is_position_behind(corner): continue
+     has_front_corner=true
+     var screen_point=camera.unproject_position(corner)
+     screen_min=screen_min.min(screen_point)
+     screen_max=screen_max.max(screen_point)
+  if not has_front_corner: continue
+  var projected=Rect2(screen_min,screen_max-screen_min)
+  if projected.intersects(rect): found.append(part)
+ if not multi_select_enabled: selected_items.clear()
+ for part in found:
+  if not selected_items.has(part): selected_items.append(part)
+ selected=selected_items.back() if not selected_items.is_empty() else null
+ inspector.visible=(selected!=null)
+ _refresh_selection_visuals()
+ if selected!=null: _inspector_contents()
+ _refresh_explorer()
+ _update_action_buttons()
+ _status("Frame selected %d part(s)" % found.size())
 
 func _camera():
  var dir=Vector3(cos(pitch)*sin(yaw),-sin(pitch),cos(pitch)*cos(yaw))
@@ -484,7 +612,7 @@ func _click(pos:Vector2):
   return
  var obj=h.collider
  if parts.has(obj):
-  _select(obj)
+  _select(obj,multi_select_enabled or Input.is_key_pressed(KEY_SHIFT))
   match active_tool:
    "Delete": _delete()
    "Clone": _clone()
@@ -667,6 +795,32 @@ func _particles():
   p.draw_pass_1=particle_mesh
   target.add_child(p)
  _save_history()
+
+func _clear_all():
+ if parts.is_empty():
+  _status("Workspace is already empty")
+  return
+ var confirmation=ConfirmationDialog.new()
+ confirmation.title="Clear all parts?"
+ confirmation.dialog_text="Delete every created part from the workspace? This can be undone with Undo."
+ confirmation.confirmed.connect(func():
+  for p in parts:
+   if is_instance_valid(p): p.queue_free()
+  parts.clear()
+  for child in get_children():
+   if child is Node3D and (child.name=="Model" or child.name=="Folder"):
+    child.queue_free()
+  selected_items.clear()
+  selected=null
+  inspector.visible=false
+  _save_history()
+  _refresh_selection_visuals()
+  _refresh_explorer()
+  _status("All parts cleared")
+  confirmation.queue_free())
+ confirmation.canceled.connect(func(): confirmation.queue_free())
+ ui_layer.add_child(confirmation)
+ confirmation.popup_centered()
 
 func _delete():
  var targets=_targets()
