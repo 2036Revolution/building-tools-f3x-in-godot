@@ -21,6 +21,31 @@ function panel(name, tool, color, note) {
   const g = new Gui(ui.interfaces[name]); g.set({ Visible: false }); g.el.classList.add("panel"); document.getElementById("panels").append(g.el);
   g.$("Title.Signature.HelpButton").el.addEventListener("click", (e) => { e.stopPropagation(); manualWindow(ui.manuals[tool], color, note); });
   g.$("Title.Signature").click(() => manualWindow(ui.manuals[tool], color, note));
+
+  // Each F3X tool keeps its own offset. Dragging the title never steals clicks from its help controls.
+  const title = g.$("Title").el;
+  title.style.pointerEvents = "auto"; title.style.cursor = "grab"; title.style.touchAction = "none";
+  let offsetX = 0, offsetY = 0, drag = null;
+  title.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button,input,textarea,select,a")) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = g.el.getBoundingClientRect();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top, baseLeft: r.left - offsetX, baseTop: r.top - offsetY, width: r.width, height: r.height };
+    title.setPointerCapture(e.pointerId); title.style.cursor = "grabbing";
+  });
+  title.addEventListener("pointermove", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const left = Math.max(0, Math.min(innerWidth - drag.width, drag.left + e.clientX - drag.x));
+    const top = Math.max(0, Math.min(innerHeight - drag.height, drag.top + e.clientY - drag.y));
+    offsetX = left - drag.baseLeft; offsetY = top - drag.baseTop;
+    g.el.style.translate = `${offsetX}px ${offsetY}px`;
+  });
+  const stopDrag = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    drag = null; title.style.cursor = "grab";
+  };
+  title.addEventListener("pointerup", stopDrag);
+  title.addEventListener("pointercancel", stopDrag);
   return g;
 }
 const size = (g, w, h) => { if (g.p.Size[1] !== w || g.p.Size[3] !== h) { g.p.Size = [0, w, 0, h]; relayout(); } };
