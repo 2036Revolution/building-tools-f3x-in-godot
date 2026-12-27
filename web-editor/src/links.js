@@ -27,11 +27,20 @@ export function toLink(text, kind) {
 const why = (e) => (e instanceof TypeError ? "that site is unreachable or doesn't let other sites load its files. Try a raw GitHub link." : e.message);
 
 const images = new Map();
+async function robloxThumbnail(id) {
+  const response = await fetch(`https://thumbnails.roblox.com/v1/assets?assetIds=${encodeURIComponent(id)}&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false`, { mode: "cors", credentials: "omit" });
+  if (!response.ok) throw new Error(`Roblox couldn't provide a thumbnail for asset ${id} (${response.status}).`);
+  const data = await response.json(), url = data.data?.[0]?.imageUrl;
+  if (!url) throw new Error(`Roblox has no available image for asset ${id}.`);
+  return url;
+}
 async function resolveRobloxImage(id, seen = new Set()) {
   if (seen.has(id)) throw new Error("The Roblox decal contains a circular texture reference.");
   seen.add(id);
-  const response = await fetch(assetUrl(id), { mode: "cors", credentials: "omit" });
-  if (!response.ok) throw new Error(`Roblox asset delivery returned ${response.status} for asset ${id}.`);
+  let response;
+  try { response = await fetch(assetUrl(id), { mode: "cors", credentials: "omit" }); }
+  catch { return robloxThumbnail(id); }
+  if (!response.ok) return robloxThumbnail(id);
   const blob = await response.blob(), type = blob.type || "application/octet-stream";
   const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
   const signature = (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)
@@ -42,7 +51,7 @@ async function resolveRobloxImage(id, seen = new Set()) {
   const text = await blob.text();
   const textureId = /(?:rbxassetid:\/\/|[?&]id=|roblox\.com\/asset\/\?id=)(\d+)/i.exec(text)?.[1];
   if (textureId && textureId !== id) return resolveRobloxImage(textureId, seen);
-  throw new Error(`Roblox asset ${id} isn't a directly usable image or a decal with a readable texture reference.`);
+  return robloxThumbnail(id);
 }
 export function loadImage(url) {
   if (!images.has(url)) {
