@@ -397,7 +397,7 @@ export async function exportCloudBuild(provider, data, userId) {
 }
 
 export async function importCloudBuild(provider, code) {
-  const hosts = { valencel: "https://apis.valencel.com", f3xteam: "https://f3xteam.com" };
+  const hosts = { valencel: "https://apis.valencel.com", f3xteam: "https://www.f3xteam.com" };
   const host = hosts[provider];
   const id = String(code || "").trim().toLowerCase();
   if (!host) throw new Error("Choose a cloud provider.");
@@ -408,6 +408,7 @@ export async function importCloudBuild(provider, code) {
   } catch {
     throw new Error("The provider did not allow a browser request. This may be a CORS, HTTPS, or authentication restriction; the API route was originally verified from Roblox HttpService.");
   }
+  if (!response.ok && provider === "valencel" && (response.status === 401 || response.status === 403)) throw new Error("Valencel rejected the request. Its API requires provider authorization that is not configured in this browser editor.");
   if (!response.ok) throw new Error("The cloud provider returned HTTP " + response.status + ".");
   const body = await response.text();
   try { return workspaceFromJSON(body); }
