@@ -139,6 +139,123 @@ export function workspaceToLuau(data) {
   return lines.join("\n");
 }
 
+
+const F3X_MATERIALS = {
+  256: "Plastic", 272: "Smooth Plastic", 288: "Neon", 512: "Wood", 528: "Wood Planks",
+  784: "Marble", 788: "Basalt", 800: "Slate", 804: "Cracked Lava", 816: "Concrete",
+  820: "Limestone", 832: "Granite", 836: "Pavement", 848: "Brick", 864: "Pebble",
+  880: "Cobblestone", 896: "Rock", 912: "Sandstone", 1040: "Corroded Metal",
+  1056: "Diamond Plate", 1072: "Foil", 1088: "Metal", 1280: "Grass",
+  1284: "Leafy Grass", 1296: "Sand", 1312: "Fabric", 1328: "Snow", 1344: "Mud",
+  1360: "Ground", 1376: "Asphalt", 1392: "Salt", 1536: "Ice", 1552: "Glacier",
+  1568: "Glass", 1584: "ForceField", 2304: "Cardboard", 2305: "Carpet",
+  2306: "CeramicTiles", 2307: "ClayRoofTiles", 2308: "RoofShingles",
+  2309: "Leather", 2310: "Plaster", 2311: "Rubber"
+};
+const F3X_SURFACES = { 0: "Smooth", 1: "Glue", 2: "Weld", 3: "Studs", 4: "Inlet", 5: "Universal", 6: "Hinge", 7: "Motor" };
+const F3X_FACES = { 0: "Right", 1: "Top", 2: "Back", 3: "Left", 4: "Bottom", 5: "Front" };
+const F3X_MESHES = { 0: "Head", 1: "Sphere", 2: "Cylinder", 3: "Wedge", 4: "Block", 5: "File" };
+const F3X_TYPES = {
+  0: "Part", 1: "WedgePart", 2: "CornerWedgePart", 3: "VehicleSeat", 4: "Seat",
+  5: "TrussPart", 6: "SpecialMesh", 7: "Texture", 8: "Decal", 9: "PointLight",
+  10: "SpotLight", 11: "SurfaceLight", 12: "Smoke", 13: "Fire", 14: "Sparkles",
+  15: "Model", 18: "Folder"
+};
+const f3xColor = (r, g, b) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 255).toString(16).padStart(2, "0")).join("");
+const f3xRotation = (d) => {
+  const m00 = Number(d[10]), m01 = Number(d[11]), m02 = Number(d[12]);
+  const m10 = Number(d[13]), m11 = Number(d[14]), m12 = Number(d[15]);
+  const m20 = Number(d[16]), m21 = Number(d[17]), m22 = Number(d[18]);
+  const trace = m00 + m11 + m22;
+  let x, y, z, w;
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1) * 2;
+    w = 0.25 * s; x = (m21 - m12) / s; y = (m02 - m20) / s; z = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
+    w = (m21 - m12) / s; x = 0.25 * s; y = (m01 + m10) / s; z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
+    w = (m02 - m20) / s; x = (m01 + m10) / s; y = 0.25 * s; z = (m12 + m21) / s;
+  } else {
+    const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
+    w = (m10 - m01) / s; x = (m02 + m20) / s; y = (m12 + m21) / s; z = 0.25 * s;
+  }
+  return [x || 0, y || 0, z || 0, w || 1];
+};
+function f3xV3ToWorkspace(data) {
+  if (!data || Number(data.Version ?? data.version) !== 3 || !Array.isArray(data.Items)) throw new Error("This JSON is not an F3X serialization-v3 export.");
+  const items = [], ids = new Map(), rows = data.Items;
+  const idFor = (index) => index > 0 ? ids.get(index) || null : null;
+  for (let index = 0; index < rows.length; index++) {
+    const d = rows[index];
+    if (!Array.isArray(d)) continue;
+    const type = Number(d[1]), className = F3X_TYPES[type], id = "f3x_" + (index + 1);
+    if (!className) continue;
+    ids.set(index + 1, id);
+    if ([0, 1, 2, 3, 4, 5].includes(type)) {
+      const shape = ({ Part: ({ 0: "Normal", 1: "Ball", 2: "Cylinder" }[Number(d[33])] || "Normal"), WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" })[className];
+      const rawName = String(d[3] || ({ Part: "Part", WedgePart: "Wedge", CornerWedgePart: "CornerWedge", VehicleSeat: "VehicleSeat", Seat: "Seat", TrussPart: "Truss" }[className]));
+      const name = rawName.split("_B!")[0] || "Part";
+      const surfaces = {};
+      for (const [face, value] of [["Top", d[27]], ["Bottom", d[28]], ["Front", d[29]], ["Back", d[30]], ["Left", d[31]], ["Right", d[32]]]) if (F3X_SURFACES[value] && F3X_SURFACES[value] !== "Smooth") surfaces[face] = F3X_SURFACES[value];
+      items.push({
+        id, k: "part", name, shape, parent: idFor(Number(d[2])),
+        size: [d[4], d[5], d[6]], pos: [d[7], d[8], d[9]], rot: f3xRotation(d),
+        color: f3xColor(d[19], d[20], d[21]), material: F3X_MATERIALS[Number(d[22])] || "Plastic",
+        anchored: Number(d[23]) === 1, canCollide: Number(d[24]) === 1,
+        reflectance: Number(d[25]) || 0, transparency: Number(d[26]) || 0,
+        surfaces, mesh: null, decals: [], lights: {}, fx: {}
+      });
+    } else if (type === 15 || type === 18) {
+      items.push({ id, k: "group", type: type === 18 ? "Folder" : "Model", name: String(d[3] || (type === 18 ? "Folder" : "Model")), parent: idFor(Number(d[2])) });
+    }
+  }
+  const parts = new Map(items.filter((item) => item.k === "part").map((item) => [item.id, item]));
+  const parentPart = (d) => parts.get(idFor(Number(d[2])));
+  for (const d of rows) {
+    if (!Array.isArray(d)) continue;
+    const type = Number(d[1]), parent = parentPart(d);
+    if (!parent) continue;
+    if (type === 6) {
+      parent.mesh = {
+        type: F3X_MESHES[Number(d[4])] || "Block",
+        meshLink: String(d[5] || ""), textureLink: String(d[6] || ""),
+        offset: [d[7], d[8], d[9]], scale: [d[10], d[11], d[12]],
+        tint: f3xColor(d[13], d[14], d[15])
+      };
+    } else if (type === 7 || type === 8) {
+      parent.decals.push({ kind: type === 7 ? "Texture" : "Decal", link: String(d[4] || ""), transparency: Number(d[5]) || 0, face: F3X_FACES[Number(d[6])] || "Front", studs: [Number(d[7]) || 2, Number(d[8]) || 2] });
+    } else if (type === 9 || type === 10 || type === 11) {
+      const kind = F3X_TYPES[type];
+      parent.lights[kind] = {
+        brightness: Number(d[4]) || 1, color: f3xColor(d[5], d[6], d[7]),
+        shadows: Number(d[9]) === 1, range: Number(d[10]) || 16,
+        angle: Number(d[11]) || 90, face: F3X_FACES[Number(d[12])] || "Front"
+      };
+    } else if (type === 12) {
+      parent.fx.Smoke = { color: f3xColor(d[5], d[6], d[7]), size: Number(d[8]) || 1, velocity: Number(d[9]) || 1, opacity: Number(d[10]) || 0.5 };
+    } else if (type === 13) {
+      parent.fx.Fire = { color: f3xColor(d[5], d[6], d[7]), secondary: f3xColor(d[8], d[9], d[10]), heat: Number(d[11]) || 9, size: Number(d[12]) || 5 };
+    } else if (type === 14) {
+      parent.fx.Sparkles = { color: f3xColor(d[5], d[6], d[7]) };
+    }
+  }
+  if (!items.length) throw new Error("The F3X export contained no supported parts or groups.");
+  return { format: "f3x-browser-workspace", version: 2, items };
+}
+
+export function workspaceFromJSON(value) {
+  let data = value;
+  if (typeof data === "string") data = JSON.parse(data);
+  if (data?.data && typeof data.data === "string") {
+    try { data = JSON.parse(data.data); } catch { /* not an encoded F3X payload */ }
+  }
+  if (data?.format === "f3x-browser-workspace" && Array.isArray(data.items)) return data;
+  if (Number(data?.Version ?? data?.version) === 3 && Array.isArray(data.Items)) return f3xV3ToWorkspace(data);
+  throw new Error("This JSON is neither an editor workspace nor a supported F3X v3 export.");
+}
+
 export function workspaceFromLuau(source) {
   const chunks = [...String(source).matchAll(/^\s*--\s*F3X_DATA:([A-Za-z0-9+/=]+)\s*$/gm)].map((match) => match[1]);
   if (!chunks.length) throw new Error("This Luau file was not exported by F3X Browser Editor. Arbitrary scripts are not executed.");
