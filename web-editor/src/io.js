@@ -189,10 +189,13 @@ function f3xV3ToWorkspace(data) {
   const idFor = (index) => index > 0 ? ids.get(index) || null : null;
   for (let index = 0; index < rows.length; index++) {
     const d = rows[index];
+    if (Array.isArray(d) && F3X_TYPES[Number(d[1])]) ids.set(index + 1, "f3x_" + (index + 1));
+  }
+  for (let index = 0; index < rows.length; index++) {
+    const d = rows[index];
     if (!Array.isArray(d)) continue;
-    const type = Number(d[1]), className = F3X_TYPES[type], id = "f3x_" + (index + 1);
+    const type = Number(d[1]), className = F3X_TYPES[type], id = ids.get(index + 1);
     if (!className) continue;
-    ids.set(index + 1, id);
     if ([0, 1, 2, 3, 4, 5].includes(type)) {
       const shape = ({ Part: ({ 0: "Normal", 1: "Ball", 2: "Cylinder" }[Number(d[33])] || "Normal"), WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" })[className];
       const rawName = String(d[3] || ({ Part: "Part", WedgePart: "Wedge", CornerWedgePart: "CornerWedge", VehicleSeat: "VehicleSeat", Seat: "Seat", TrussPart: "Truss" }[className]));
@@ -226,18 +229,18 @@ function f3xV3ToWorkspace(data) {
       };
     } else if (type === 7 || type === 8) {
       parent.decals.push({ kind: type === 7 ? "Texture" : "Decal", link: String(d[4] || ""), transparency: Number(d[5]) || 0, face: F3X_FACES[Number(d[6])] || "Front", studs: [Number(d[7]) || 2, Number(d[8]) || 2] });
-    } else if (type === 9 || type === 10 || type === 11) {
+    } else if ((type === 9 || type === 10 || type === 11) && Number(d[8]) === 1) {
       const kind = F3X_TYPES[type];
       parent.lights[kind] = {
         brightness: Number(d[4]) || 1, color: f3xColor(d[5], d[6], d[7]),
         shadows: Number(d[9]) === 1, range: Number(d[10]) || 16,
         angle: Number(d[11]) || 90, face: F3X_FACES[Number(d[12])] || "Front"
       };
-    } else if (type === 12) {
+    } else if (type === 12 && Number(d[4]) === 1) {
       parent.fx.Smoke = { color: f3xColor(d[5], d[6], d[7]), size: Number(d[8]) || 1, velocity: Number(d[9]) || 1, opacity: Number(d[10]) || 0.5 };
-    } else if (type === 13) {
+    } else if (type === 13 && Number(d[4]) === 1) {
       parent.fx.Fire = { color: f3xColor(d[5], d[6], d[7]), secondary: f3xColor(d[8], d[9], d[10]), heat: Number(d[11]) || 9, size: Number(d[12]) || 5 };
-    } else if (type === 14) {
+    } else if (type === 14 && Number(d[4]) === 1) {
       parent.fx.Sparkles = { color: f3xColor(d[5], d[6], d[7]) };
     }
   }
