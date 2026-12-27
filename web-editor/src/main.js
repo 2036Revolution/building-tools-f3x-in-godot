@@ -62,8 +62,7 @@ function transferDialog(kind) {
   const detail = h("p", { textContent: kind === "export" ? count + " part" + (count === 1 ? "" : "s") + " in this export." : "Choose the format you want to import." });
   const note = h("p", { className: "manual-note", textContent: "JSON is the editor's native workspace format. Luau creates Roblox Instance.new() code and includes safe workspace metadata for re-import." });
   const choices = h("div", { className: "io-choices" });
-  const actionsRow = h("div", { className: "row" });
-  const showInfo = (title, message) => {
+    const showInfo = (title, message) => {
     body.querySelector(".io-detail")?.remove();
     body.append(h("p", { className: "io-detail manual-note", textContent: title + ": " + message }));
   };
@@ -96,7 +95,7 @@ function transferDialog(kind) {
       })
     );
   }
-  body.append(heading, detail, note, choices, actionsRow);
+  body.append(heading, detail, note, choices);
   el.append(close, body);
   document.body.append(el);
 }
