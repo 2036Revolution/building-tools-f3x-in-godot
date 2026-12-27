@@ -276,6 +276,126 @@ export function downloadText(text, filename, type = "text/plain;charset=utf-8") 
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+
+const F3X_MATERIAL_VALUES = Object.fromEntries(Object.entries(F3X_MATERIALS).map(([value, name]) => [name, Number(value)]));
+const F3X_SURFACE_VALUES = { Smooth: 0, Glue: 1, Weld: 2, Studs: 3, Inlet: 4, Universal: 5, Hinge: 6, Motor: 7 };
+const F3X_FACE_VALUES = { Right: 0, Top: 1, Back: 2, Left: 3, Bottom: 4, Front: 5 };
+const F3X_MESH_VALUES = { Head: 0, Torso: 1, Wedge: 2, Sphere: 3, Cylinder: 4, File: 5, Block: 6 };
+const colorComponents = (hex) => {
+  const value = /^#[0-9a-f]{6}$/i.test(hex || "") ? hex.slice(1) : "ffffff";
+  return [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
+};
+const quaternionMatrix = (q = [0, 0, 0, 1]) => {
+  const [x, y, z, w] = q.map(Number);
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+    2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+    2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)
+  ];
+};
+export function workspaceToF3XV3(data) {
+  if (data?.format !== "f3x-browser-workspace" || !Array.isArray(data.items)) throw new Error("This is not a supported F3X workspace.");
+  const base = data.items.filter((item) => item.k === "part" || item.k === "group");
+  const byParent = new Map();
+  for (const item of base) {
+    const parent = item.parent || null;
+    if (!byParent.has(parent)) byParent.set(parent, []);
+    byParent.get(parent).push(item);
+  }
+  const ordered = [], visited = new Set();
+  const visit = (parent) => {
+    for (const item of byParent.get(parent) || []) {
+      if (visited.has(item.id)) continue;
+      visited.add(item.id); ordered.push(item);
+      if (item.k === "group") visit(item.id);
+    }
+  };
+  visit(null);
+  for (const item of base) if (!visited.has(item.id)) { visited.add(item.id); ordered.push(item); if (item.k === "group") visit(item.id); }
+  const rows = [], indexes = new Map();
+  const pushChild = (parentIndex, row) => rows.push([row[0], parentIndex, ...row.slice(2)]);
+  for (const item of ordered) {
+    const parentIndex = indexes.get(item.parent) || 0;
+    const index = rows.length + 1;
+    indexes.set(item.id, index);
+    if (item.k === "group") {
+      rows.push([item.type === "Folder" ? 18 : 15, parentIndex, String(item.name || item.type || "Model"), 0]);
+      continue;
+    }
+    const shape = item.shape || "Normal";
+    const type = ({ Wedge: 1, Corner: 2, "Vehicle Seat": 3, Seat: 4, Truss: 5 })[shape] ?? 0;
+    const partType = ({ Normal: 0, Ball: 1, Cylinder: 2 })[shape] ?? 0;
+    const rotation = quaternionMatrix(item.rot);
+    const rgb = colorComponents(item.color);
+    const material = F3X_MATERIAL_VALUES[item.material] ?? F3X_MATERIAL_VALUES["Plastic"];
+    const surfaces = ["Top", "Bottom", "Front", "Back", "Left", "Right"].map((face) => F3X_SURFACE_VALUES[item.surfaces?.[face]] ?? 0);
+    const row = [
+      type, parentIndex, String(item.name || "Part"),
+      Number(item.size?.[0]) || 1, Number(item.size?.[1]) || 1, Number(item.size?.[2]) || 1,
+      Number(item.pos?.[0]) || 0, Number(item.pos?.[1]) || 0, Number(item.pos?.[2]) || 0,
+      ...rotation, ...rgb, material, item.anchored === false ? 0 : 1, item.canCollide === false ? 0 : 1,
+      Number(item.reflectance) || 0, Number(item.transparency) || 0, ...surfaces
+    ];
+    if (type === 0) row.push(partType);
+    else if (type === 3) row.push(25, 10000, 1);
+    else if (type === 5) row.push(0);
+    rows.push(row);
+    if (item.mesh) {
+      const mesh = item.mesh;
+      pushChild(index, [6, 0, "Mesh", F3X_MESH_VALUES[mesh.type] ?? 6, String(mesh.meshLink || ""), String(mesh.textureLink || ""),
+        ...(mesh.offset || [0, 0, 0]), ...(mesh.scale || [1, 1, 1]), ...colorComponents(mesh.tint)]);
+    }
+    for (const decal of item.decals || []) {
+      const texture = decal.kind === "Texture";
+      const row = [texture ? 7 : 8, 0, texture ? "Texture" : "Decal", String(decal.link || ""), Number(decal.transparency) || 0, F3X_FACE_VALUES[decal.face] ?? 5];
+      if (texture) row.push(Number(decal.studs?.[0]) || 2, Number(decal.studs?.[1]) || 2);
+      pushChild(index, row);
+    }
+    for (const [kind, props] of Object.entries(item.lights || {})) {
+      const typeCode = ({ PointLight: 9, SpotLight: 10, SurfaceLight: 11 })[kind];
+      if (!typeCode) continue;
+      const c = colorComponents(props.color);
+      const row = [typeCode, 0, kind, Number(props.brightness) || 1, ...c, 1, props.shadows ? 1 : 0, Number(props.range) || 16];
+      if (kind !== "PointLight") row.push(Number(props.angle) || 90, F3X_FACE_VALUES[props.face] ?? 5);
+      pushChild(index, row);
+    }
+    if (item.fx?.Smoke) {
+      const p = item.fx.Smoke;
+      pushChild(index, [12, 0, "Smoke", 1, ...colorComponents(p.color), Number(p.size) || 1, Number(p.velocity) || 1, Number(p.opacity) || 0.5]);
+    }
+    if (item.fx?.Fire) {
+      const p = item.fx.Fire;
+      pushChild(index, [13, 0, "Fire", 1, ...colorComponents(p.color), ...colorComponents(p.secondary), Number(p.heat) || 9, Number(p.size) || 5]);
+    }
+    if (item.fx?.Sparkles) {
+      pushChild(index, [14, 0, "Sparkles", 1, ...colorComponents(item.fx.Sparkles.color)]);
+    }
+  }
+  return { Version: 3, Items: rows };
+}
+
+export async function exportCloudBuild(provider, data, userId) {
+  if (provider !== "f3xteam") throw new Error("Valencel's upload endpoint has not been verified yet; no request was sent.");
+  const id = String(userId || "").trim();
+  if (!/^\d{1,20}$/.test(id)) throw new Error("Enter your numeric Roblox user ID for the F3XTeam export record.");
+  const serialized = workspaceToF3XV3(data);
+  let response;
+  try {
+    response = await fetch("https://f3xteam.com/bt/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ data: JSON.stringify(serialized), version: 3, userId: Number(id) })
+    });
+  } catch {
+    throw new Error("F3XTeam did not allow the browser request. The legacy endpoint may block HTTPS, CORS, or browser clients.");
+  }
+  if (!response.ok) throw new Error("F3XTeam returned HTTP " + response.status + ".");
+  let result;
+  try { result = await response.json(); } catch { throw new Error("F3XTeam returned an unreadable response."); }
+  if (!result?.success || !result?.id) throw new Error("F3XTeam did not return a creation code.");
+  return String(result.id);
+}
+
 export async function importCloudBuild(provider, code) {
   const hosts = { valencel: "https://apis.valencel.com", f3xteam: "https://f3xteam.com" };
   const host = hosts[provider];
