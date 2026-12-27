@@ -62,3 +62,15 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .manual { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(440px, calc(100vw - 24px)); max-height: min(420px, calc(100dvh - 40px)); overflow-y: auto; overscroll-behavior: contain; background: rgba(48,48,48,.96); border-left: 3px solid var(--c); border-radius: 3px; padding: 16px 25px; font: 400 12px/1.45 var(--sans); z-index: 60; } .touch .manual { font-size: 14px; } .manual-x { position: sticky; float: right; top: 0; font-size: 22px; line-height: 1; width: 36px; height: 36px; margin: -8px -16px 0 8px; } .manual-note { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.15); color: #ffd88a; } .row { display: flex; gap: 8px; margin-top: 14px; } .go { background: #ffb000; color: #1c1400; font-weight: 700; border-radius: 4px; padding: 10px 14px; } .go.alt { background: #5a5a5a; color: #fff; }
 #notes { position: absolute; left: 50%; top: calc(50px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(380px, calc(100vw - 24px)); display: grid; gap: 6px; pointer-events: none !important; z-index: 50; } .note { pointer-events: auto; display: flex; background: rgba(40,40,40,.95); border-left: 3px solid #04afec; border-radius: 3px; padding: 9px 4px 9px 12px; font: 500 12px/1.4 var(--sans); } .note.error { border-color: #ff5a4d; } .note span { flex: 1; overflow-wrap: anywhere; } .note button { width: 32px; font-size: 18px; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 600 14px var(--sans); }
+
+
+/* Buildverse transfer panel */
+.transfer h2 { margin: 0 0 12px; font-size: 18px; }
+.transfer-label { display: block; margin: 10px 0 4px; font-weight: 700; }
+.transfer-input, .transfer-code { display: block; width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; user-select: text; }
+.transfer-input option { color: #111; }
+.transfer-code { font-size: 24px; letter-spacing: .35em; text-align: center; font-variant-numeric: tabular-nums; }
+.transfer-endpoint, .transfer-detail { margin: 5px 0; color: rgba(255,255,255,.8); overflow-wrap: anywhere; }
+.transfer .row { flex-wrap: wrap; }
+.transfer .go { min-height: 36px; }
+.transfer .manual-note { color: #ffd88a; }

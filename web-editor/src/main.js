@@ -20,7 +20,7 @@ const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a })
   for (const t of TOOLS) { const b = h("button", { className: "tool", ariaLabel: `${t.name} tool`, style: { "--c": t.color }, onclick: () => equip(t) }, h("img", { src: img(t.icon), alt: "", draggable: false }), h("span", { textContent: t.key.toUpperCase() })); toolButtons.set(t, b); list.append(b); }
   const act = (id, icon, label, key, fn) => pane.append(actions[id] = h("button", { ariaLabel: label, onclick: fn }, h("img", { src: icon, alt: "", draggable: false }), tip(label.toUpperCase(), key)));
   act("undo", img("141741408"), "Undo", "Shift-Z", undo); act("redo", img("141741327"), "Redo", "Shift-Y", redo); act("delete", img("141896298"), "Delete", "Shift-X", removeSelection);
-  act("export", img("141741337"), "Export", "Shift-P", () => exportDialog()); act("clone", img("142073926"), "Clone", "Shift-C", cloneSelection); act("explorer", img("2326621485"), "Explorer", "Shift-H", () => toggleExplorer());
+  act("export", img("141741337"), "Export", "Shift-P", () => transferDialog("export")); act("import", img("141741337"), "Import", "", () => transferDialog("import")); act("clone", img("142073926"), "Clone", "Shift-C", cloneSelection); act("explorer", img("2326621485"), "Explorer", "Shift-H", () => toggleExplorer());
   const about = h("button", { className: "about", ariaLabel: "Building Tools help" }, h("img", { className: "sig", src: img("2326685066"), alt: "F3X", draggable: false }), h("img", { className: "help", src: img("141911973"), alt: "", draggable: false }));
   // The bottom of the dock is also its drag grip, as in F3X.
   let from = null, off = [0, 0];
@@ -40,14 +40,55 @@ $("file").onchange = async (e) => {
   try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
 };
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
-function exportDialog() {
-  if (!S.sel.length) return;
+const transferState = { code: "", provider: "valencel", userId: "" };
+function newTransferCode() {
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  transferState.code = String(values[0] % 10000).padStart(4, "0");
+  return transferState.code;
+}
+function transferDialog(mode = "export") {
+  if (mode === "export" && !S.sel.length) { notify("Select at least one part to export.", "error"); return; }
   document.querySelector(".manual")?.remove();
-  const data = toFile(S.sel), n = selParts().length, el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } }, h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() }),
-    richText(`<font face="GothamBlack" size="16">Export</font>\n${n} part${n === 1 ? "" : "s"} selected.\n`),
-    h("p", { className: "manual-note", textContent: "This file opens in this editor. It isn't the F3X export code that Roblox Studio reads, because F3X's export service has shut down." }),
-    h("div", { className: "row" }, h("button", { className: "go", textContent: "Download file", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }), h("button", { className: "go alt", textContent: "Copy", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); el.remove(); } catch { notify("Your browser didn't allow copying.", "error"); } } })));
+  if (mode === "export") newTransferCode(); else transferState.code = "";
+  const exporting = mode === "export", selectedCount = selParts().length;
+  const el = h("div", { className: "manual transfer", role: "dialog", "aria-label": exporting ? "Buildverse export" : "Buildverse import", style: { "--c": "#ffb000" } });
+  const close = h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() });
+  const heading = h("h2", { textContent: exporting ? "Export build" : "Import build" });
+  const provider = h("select", { className: "transfer-input", ariaLabel: "Transfer service", onchange: (e) => { transferState.provider = e.target.value; endpoint.textContent = e.target.value === "valencel" ? "apis.valencel.com" : "Your Cloudflare Worker endpoint"; } },
+    h("option", { value: "valencel", textContent: "APIs.Valencel.com · Buildverse" }),
+    h("option", { value: "cloudflare", textContent: "Custom Cloudflare worker" }));
+  provider.value = transferState.provider;
+  const endpoint = h("p", { className: "transfer-endpoint", textContent: "apis.valencel.com" });
+  const userId = h("input", { className: "transfer-input", type: "text", inputMode: "numeric", autocomplete: "off", placeholder: "Optional user ID", value: transferState.userId, "aria-label": "Optional user ID", oninput: (e) => { transferState.userId = e.target.value.replace(/[^0-9]/g, "").slice(0, 20); e.target.value = transferState.userId; } });
+  const code = h("input", { className: "transfer-code", type: "text", inputMode: "numeric", maxlength: "4", pattern: "[0-9]{4}", autocomplete: "one-time-code", placeholder: "0000", value: transferState.code, "aria-label": "Four digit export code", oninput: (e) => { e.target.value = e.target.value.replace(/[^0-9]/g, "").slice(0, 4); transferState.code = e.target.value; } });
+  const note = h("p", { className: "manual-note", textContent: "The four-digit code is generated locally for the interface preview. Remote upload/download is not connected yet: the Valencel request format and Roblox F3X serialization contract still need verification. No transfer will be falsely reported as successful." });
+  const details = h("p", { className: "transfer-detail", textContent: exporting ? `${selectedCount} selected part${selectedCount === 1 ? "" : "s"}.` : "Enter the four-digit code supplied by the person sharing the build." });
+  const row = h("div", { className: "row" });
+  if (exporting) {
+    row.append(
+      h("button", { className: "go", textContent: "Generate new code", onclick: () => { code.value = newTransferCode(); } }),
+      h("button", { className: "go alt", textContent: "Copy code", onclick: async () => { try { await navigator.clipboard.writeText(code.value); notify("Code copied."); } catch { notify("Your browser didn't allow copying.", "error"); } } })
+    );
+  } else {
+    row.append(h("button", { className: "go", textContent: "Check code", onclick: () => {
+      if (!/^\\d{4}$/.test(code.value)) { notify("Enter exactly four digits.", "error"); code.focus(); return; }
+      notify("Remote import is not connected yet. The code has not been looked up.", "error");
+    } }));
+  }
+  const local = h("div", { className: "row" });
+  if (exporting) {
+    const data = toFile(S.sel);
+    local.append(
+      h("button", { className: "go alt", textContent: "Download local JSON", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }),
+      h("button", { className: "go alt", textContent: "Copy local JSON", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Workspace JSON copied."); } catch { notify("Your browser didn't allow copying.", "error"); } } })
+    );
+  }
+  el.append(close, heading, h("label", { className: "transfer-label", textContent: "Transfer service" }), provider, endpoint,
+    h("label", { className: "transfer-label", textContent: "User ID (optional; only if the service requires it)" }), userId,
+    details, h("label", { className: "transfer-label", textContent: "Four-digit code" }), code, row, local, note);
   document.body.append(el);
+  if (!exporting) code.focus();
 }
 
 /* ---------- explorer ---------- */
@@ -116,7 +157,7 @@ function outlines() {
 }
 function refresh() {
   toolButtons.forEach((b, t) => { b.classList.toggle("on", t === tool()); b.setAttribute("aria-pressed", t === tool()); });
-  for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
+  for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, import: true, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
   $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
   tool()?.update?.(); drawExplorer(); drawHud(); outlines();
   drawStats(); clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
@@ -206,7 +247,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") { document.querySelector(".manual")?.remove(); closeMenus(); return; }
   if (typing() || e.altKey) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
+  const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: () => transferDialog("export"), h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
   if (mod) { if (k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === "y") { e.preventDefault(); redo(); } return; }
   if (PAD[e.code] && tool().nudge) { e.preventDefault(); if (S.sel.length) tool().nudge(PAD[e.code], e.shiftKey ? -1 : 1); return; }
   if (e.shiftKey) { if (act[k] && !e.repeat) { e.preventDefault(); act[k](); } return; }
