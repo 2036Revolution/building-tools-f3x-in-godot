@@ -6,6 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { downloadText, workspaceToLuau, workspaceFromLuau } from "./io.js";
 import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +21,7 @@ const tip = (a, b) => h("span", { className: "tip" }, h("b", { textContent: a })
   for (const t of TOOLS) { const b = h("button", { className: "tool", ariaLabel: `${t.name} tool`, style: { "--c": t.color }, onclick: () => equip(t) }, h("img", { src: img(t.icon), alt: "", draggable: false }), h("span", { textContent: t.key.toUpperCase() })); toolButtons.set(t, b); list.append(b); }
   const act = (id, icon, label, key, fn) => pane.append(actions[id] = h("button", { ariaLabel: label, onclick: fn }, h("img", { src: icon, alt: "", draggable: false }), tip(label.toUpperCase(), key)));
   act("undo", img("141741408"), "Undo", "Shift-Z", undo); act("redo", img("141741327"), "Redo", "Shift-Y", redo); act("delete", img("141896298"), "Delete", "Shift-X", removeSelection);
-  act("export", img("141741337"), "Export", "Shift-P", () => exportDialog()); act("clone", img("142073926"), "Clone", "Shift-C", cloneSelection); act("explorer", img("2326621485"), "Explorer", "Shift-H", () => toggleExplorer());
+  act("import", img("141741337"), "Import", "Shift-I", () => importDialog()); act("export", img("141741337"), "Export", "Shift-P", () => exportDialog()); act("clone", img("142073926"), "Clone", "Shift-C", cloneSelection); act("explorer", img("2326621485"), "Explorer", "Shift-H", () => toggleExplorer());
   const about = h("button", { className: "about", ariaLabel: "Building Tools help" }, h("img", { className: "sig", src: img("2326685066"), alt: "F3X", draggable: false }), h("img", { className: "help", src: img("141911973"), alt: "", draggable: false }));
   // The bottom of the dock is also its drag grip, as in F3X.
   let from = null, off = [0, 0];
@@ -37,18 +38,70 @@ $("save").onclick = () => { save(toFile(), "f3x-workspace.json"); notify("Worksp
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { fromFile(JSON.parse(await f.text())); notify("Workspace opened. Undo brings back the old one."); } catch (err) { notify("Couldn't open that file: " + (err instanceof SyntaxError ? "it isn't a JSON file." : err.message), "error"); }
+  try {
+    const text = await f.text(), name = f.name.toLowerCase();
+    let data;
+    if (name.endsWith(".lua") || name.endsWith(".luau")) data = workspaceFromLuau(text);
+    else if (name.endsWith(".json")) data = JSON.parse(text);
+    else if (name.endsWith(".rbxm")) throw new Error("Binary RBXM import is not enabled until a validated reader is integrated.");
+    else throw new Error("Choose a .json, .lua, or .luau workspace file.");
+    fromFile(data); notify("Workspace imported. Undo brings back the old one.");
+  } catch (err) { notify("Couldn't import that file: " + err.message, "error"); }
 };
 $("multi").onclick = () => { S.multi = !S.multi; emit(); };
-function exportDialog() {
-  if (!S.sel.length) return;
+function transferDialog(kind) {
+  if (kind === "export" && !S.sel.length) return;
   document.querySelector(".manual")?.remove();
-  const data = toFile(S.sel), n = selParts().length, el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } }, h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() }),
-    richText(`<font face="GothamBlack" size="16">Export</font>\n${n} part${n === 1 ? "" : "s"} selected.\n`),
-    h("p", { className: "manual-note", textContent: "This file opens in this editor. It isn't the F3X export code that Roblox Studio reads, because F3X's export service has shut down." }),
-    h("div", { className: "row" }, h("button", { className: "go", textContent: "Download file", onclick: () => { save(data, "f3x-export.json"); el.remove(); } }), h("button", { className: "go alt", textContent: "Copy", onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(data)); notify("Copied."); el.remove(); } catch { notify("Your browser didn't allow copying.", "error"); } } })));
+  const selected = kind === "export" && S.sel.length > 0;
+  const data = toFile(selected ? S.sel : undefined);
+  const count = data.items.filter((item) => item.k === "part").length;
+  const el = h("div", { className: "manual", role: "dialog", style: { "--c": "#ffb000" } });
+  const close = h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() });
+  const body = h("div", {});
+  const heading = h("div", { className: "io-heading", textContent: kind === "export" ? "Export" : "Import" });
+  const detail = h("p", { textContent: kind === "export" ? count + " part" + (count === 1 ? "" : "s") + " in this export." : "Choose the format you want to import." });
+  const note = h("p", { className: "manual-note", textContent: "JSON is the editor's native workspace format. Luau creates Roblox Instance.new() code and includes safe workspace metadata for re-import." });
+  const choices = h("div", { className: "io-choices" });
+  const actionsRow = h("div", { className: "row" });
+  const showInfo = (title, message) => {
+    body.querySelector(".io-detail")?.remove();
+    body.append(h("p", { className: "io-detail manual-note", textContent: title + ": " + message }));
+  };
+  const chooseFile = (accept) => {
+    $("file").accept = accept;
+    $("file").click();
+    el.remove();
+  };
+  const choice = (label, fn) => h("button", { className: "go", textContent: label, onclick: fn });
+  if (kind === "export") {
+    choices.append(
+      choice("JSON file", () => { downloadText(JSON.stringify(data, null, 2), "f3x-export.json", "application/json;charset=utf-8"); notify("JSON export downloaded."); el.remove(); }),
+      choice("Luau script", () => { downloadText(workspaceToLuau(data), "f3x-export.luau"); notify("Luau script downloaded."); el.remove(); }),
+      choice("Cloud website", () => {
+        showInfo("Cloud providers", "Valencel (apis.valencel.com) and F3XTeam are listed as separate providers, but the matching upload endpoint and browser request requirements have not yet been verified. No upload request will be guessed.");
+      }),
+      choice("RBXM model", () => {
+        showInfo("RBXM", "A genuine binary .rbxm writer must be validated before enabling this. The editor will not rename JSON or XML files to .rbxm.");
+      })
+    );
+  } else {
+    choices.append(
+      choice("JSON file", () => chooseFile(".json,application/json")),
+      choice("Luau script", () => chooseFile(".lua,.luau,text/plain")),
+      choice("Cloud website", () => {
+        showInfo("Cloud providers", "Valencel's legacy import route is /bt/export/{code}; however, its response uses F3X serialization, which this editor does not yet decode. F3XTeam is retained as a separate legacy option. Cloud import is not enabled yet.");
+      }),
+      choice("RBXM model", () => {
+        showInfo("RBXM", "Binary .rbxm import is not enabled until a reader and full property mapping are validated.");
+      })
+    );
+  }
+  body.append(heading, detail, note, choices, actionsRow);
+  el.append(close, body);
   document.body.append(el);
 }
+function exportDialog() { transferDialog("export"); }
+function importDialog() { transferDialog("import"); }
 
 /* ---------- explorer ---------- */
 const explorer = $("explorer"), opened = new Set(); let lastTree = "";
@@ -116,7 +169,7 @@ function outlines() {
 }
 function refresh() {
   toolButtons.forEach((b, t) => { b.classList.toggle("on", t === tool()); b.setAttribute("aria-pressed", t === tool()); });
-  for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
+  for (const [k, v] of Object.entries({ undo: undoStack.length, redo: redoStack.length, delete: S.sel.length, import: 1, export: S.sel.length, clone: S.sel.length, explorer: !explorer.hidden })) actions[k].classList.toggle("off", !v);
   $("multi").classList.toggle("on", S.multi); $("multi").setAttribute("aria-pressed", S.multi);
   tool()?.update?.(); drawExplorer(); drawHud(); outlines();
   drawStats(); clearTimeout(saveTimer); saveTimer = setTimeout(keep, 800);
@@ -206,7 +259,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") { document.querySelector(".manual")?.remove(); closeMenus(); return; }
   if (typing() || e.altKey) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
+  const act = { z: undo, y: redo, x: removeSelection, c: cloneSelection, i: importDialog, p: exportDialog, h: toggleExplorer, g: () => group("Model"), f: () => group("Folder"), u: ungroup, r: () => select([]), k: selectInside, t: () => $("mode").click() };
   if (mod) { if (k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === "y") { e.preventDefault(); redo(); } return; }
   if (PAD[e.code] && tool().nudge) { e.preventDefault(); if (S.sel.length) tool().nudge(PAD[e.code], e.shiftKey ? -1 : 1); return; }
   if (e.shiftKey) { if (act[k] && !e.repeat) { e.preventDefault(); act[k](); } return; }
