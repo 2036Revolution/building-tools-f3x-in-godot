@@ -69,7 +69,7 @@ export function workspaceToLuau(data) {
       if (item.mesh) {
         lines.push("local " + ref + "Mesh = Instance.new(\"SpecialMesh\")");
         lines.push(ref + "Mesh.Parent = " + ref);
-        lines.push(ref + "Mesh.MeshType = Enum.MeshType." + enumName(item.mesh.type === "File" ? "FileMesh" : item.mesh.type));
+        lines.push(ref + "Mesh.MeshType = Enum.MeshType." + enumName(({ File: "FileMesh", Block: "Brick" }[item.mesh.type] || item.mesh.type)));
         if (item.mesh.meshLink) lines.push(ref + "Mesh.MeshId = " + jsonQuote(item.mesh.meshLink));
         if (item.mesh.textureLink) lines.push(ref + "Mesh.TextureId = " + jsonQuote(item.mesh.textureLink));
         lines.push(ref + "Mesh.Scale = " + vector(item.mesh.scale));
