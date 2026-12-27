@@ -6,7 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { downloadText, workspaceToLuau, workspaceFromLuau, workspaceFromJSON } from "./io.js";
+import { downloadText, workspaceToLuau, workspaceFromLuau, workspaceFromJSON, importCloudBuild } from "./io.js";
 import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
@@ -88,7 +88,25 @@ function transferDialog(kind) {
       choice("JSON file", () => chooseFile(".json,application/json")),
       choice("Luau script", () => chooseFile(".lua,.luau,text/plain")),
       choice("Cloud website", () => {
-        showInfo("Cloud providers", "Valencel's legacy import route is /bt/export/{code}; however, its response uses F3X serialization, which this editor does not yet decode. F3XTeam is retained as a separate legacy option. Cloud import is not enabled yet.");
+        body.querySelector(".io-cloud")?.remove();
+        const panel = h("div", { className: "io-cloud" });
+        const code = h("input", { className: "io-code", placeholder: "Cloud creation code", ariaLabel: "Cloud creation code" });
+        const status = h("p", { className: "manual-note", textContent: "Choose a provider, enter its creation code, then import." });
+        const run = (provider) => {
+          const go = h("button", { className: "go", textContent: "Import build", onclick: async () => {
+            if (!code.value.trim()) { status.textContent = "Enter a creation code first."; return; }
+            go.disabled = true; go.textContent = "Importing…"; status.textContent = "Contacting " + (provider === "valencel" ? "Valencel" : "F3XTeam") + "…";
+            try { const workspace = await importCloudBuild(provider, code.value); fromFile(workspace); notify("Cloud build imported."); el.remove(); }
+            catch (error) { status.textContent = error.message; go.disabled = false; go.textContent = "Try again"; }
+          }});
+          panel.replaceChildren(h("p", { className: "manual-note", textContent: provider === "valencel" ? "Valencel · apis.valencel.com" : "F3XTeam · legacy provider" }), code, go, status);
+        };
+        const providers = h("div", { className: "io-provider" },
+          h("button", { className: "go", textContent: "Valencel", onclick: () => run("valencel") }),
+          h("button", { className: "go", textContent: "F3XTeam (legacy)", onclick: () => run("f3xteam") })
+        );
+        panel.append(providers);
+        body.append(panel);
       }),
       choice("RBXM model", () => {
         showInfo("RBXM", "Binary .rbxm import is not enabled until a reader and full property mapping are validated.");
