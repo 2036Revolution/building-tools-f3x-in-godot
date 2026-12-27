@@ -74,6 +74,7 @@ export function workspaceToLuau(data) {
         if (item.mesh.textureLink) lines.push(ref + "Mesh.TextureId = " + jsonQuote(item.mesh.textureLink));
         lines.push(ref + "Mesh.Scale = " + vector(item.mesh.scale));
         lines.push(ref + "Mesh.Offset = " + vector(item.mesh.offset));
+        lines.push(ref + "Mesh.VertexColor = Vector3.new(" + colorComponents(item.mesh.tint).map(number).join(", ") + ")");
       }
       for (let i = 0; i < (item.decals || []).length; i++) {
         const decal = item.decals[i], dref = ref + "Decal" + (i + 1);
