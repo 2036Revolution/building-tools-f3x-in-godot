@@ -211,11 +211,11 @@ function f3xV3ToWorkspace(data) {
         surfaces, mesh: null, decals: [], lights: {}, fx: {}
       });
     } else if (type === 15 || type === 18) {
-      items.push({ id, k: "group", type: type === 18 ? "Folder" : "Model", name: String(d[3] || (type === 18 ? "Folder" : "Model")), parent: idFor(Number(d[2])) });
+      items.push({ id, k: "group", type: type === 18 ? "Folder" : "Model", name: String(d[2] || (type === 18 ? "Folder" : "Model")), parent: idFor(Number(d[1])) });
     }
   }
   const parts = new Map(items.filter((item) => item.k === "part").map((item) => [item.id, item]));
-  const parentPart = (d) => parts.get(idFor(Number(d[2])));
+  const parentPart = (d) => parts.get(idFor(Number(d[1])));
   for (const d of rows) {
     if (!Array.isArray(d)) continue;
     const type = Number(d[0]), parent = parentPart(d);
