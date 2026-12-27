@@ -422,13 +422,18 @@ export function syncBody(p, held) {
   const type = p.anchored ? PhysicsMotionType.STATIC : PhysicsMotionType.DYNAMIC;
   e.body = new PhysicsBody(e.mesh, type, false, scene); e.shape = shape; e.body.shape = shape;
 
-  const [x, y, z] = p.size, volume = x * y * z, mass = Math.max(0.001, volume * physical.density);
+  const [x, y, z] = p.size;
+  const radius = Math.min(y, z) / 2;
+  let volume = x * y * z;
+  if (p.shape === "Ball") { const r = Math.min(x, y, z) / 2; volume = (4 / 3) * Math.PI * r ** 3; }
+  else if (p.shape === "Cylinder") volume = Math.PI * radius ** 2 * x;
+  else if (p.shape === "Wedge") volume *= 0.5;
+  const mass = Math.max(0.001, volume * physical.density);
   let inertia;
   if (p.shape === "Ball") {
-    const rx = x / 2, ry = y / 2, rz = z / 2;
-    inertia = new Vector3(mass * (ry * ry + rz * rz) / 5, mass * (rx * rx + rz * rz) / 5, mass * (rx * rx + ry * ry) / 5);
+    const r = Math.min(x, y, z) / 2, i = 0.4 * mass * r * r;
+    inertia = new Vector3(i, i, i);
   } else if (p.shape === "Cylinder") {
-    const radius = Math.min(y, z) / 2;
     inertia = new Vector3(mass * radius * radius / 2, mass * (3 * radius * radius + x * x) / 12, mass * (3 * radius * radius + x * x) / 12);
   } else {
     inertia = new Vector3(mass * (y * y + z * z) / 12, mass * (x * x + z * z) / 12, mass * (x * x + y * y) / 12);
