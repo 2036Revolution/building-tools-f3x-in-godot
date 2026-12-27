@@ -275,3 +275,21 @@ export function downloadText(text, filename, type = "text/plain;charset=utf-8") 
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+export async function importCloudBuild(provider, code) {
+  const hosts = { valencel: "https://apis.valencel.com", f3xteam: "https://f3xteam.com" };
+  const host = hosts[provider];
+  const id = String(code || "").trim().toLowerCase();
+  if (!host) throw new Error("Choose a cloud provider.");
+  if (!id || !/^[a-z0-9_-]{1,80}$/.test(id)) throw new Error("Enter a valid creation code.");
+  let response;
+  try {
+    response = await fetch(host + "/bt/export/" + encodeURIComponent(id), { method: "GET", headers: { Accept: "application/json" } });
+  } catch {
+    throw new Error("The provider did not allow a browser request. This may be a CORS, HTTPS, or authentication restriction; the API route was originally verified from Roblox HttpService.");
+  }
+  if (!response.ok) throw new Error("The cloud provider returned HTTP " + response.status + ".");
+  const body = await response.text();
+  try { return workspaceFromJSON(body); }
+  catch (error) { throw new Error("The cloud response was received, but its format could not be imported: " + error.message); }
+}
