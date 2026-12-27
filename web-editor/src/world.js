@@ -375,7 +375,34 @@ export function makeArcs() {
   return list;
 }
 
-/* ---------- physics ---------- */
+/* ---------- Roblox-like physical properties ---------- */
+// Densities are Roblox material densities; friction and elasticity approximate the
+// corresponding Roblox defaults in Havok's coefficient model.
+const PHYSICAL = {
+  "Smooth Plastic": { density: 0.7, friction: 0.3, elasticity: 0.5 },
+  Plastic: { density: 0.7, friction: 0.3, elasticity: 0.5 },
+  Neon: { density: 0.7, friction: 0.3, elasticity: 0.5 },
+  Wood: { density: 0.35, friction: 0.48, elasticity: 0.2 },
+  "Wood Planks": { density: 0.35, friction: 0.48, elasticity: 0.2 },
+  Brick: { density: 2.0, friction: 0.7, elasticity: 0.15 },
+  Concrete: { density: 2.4, friction: 0.7, elasticity: 0.15 },
+  Granite: { density: 2.69, friction: 0.7, elasticity: 0.15 },
+  Slate: { density: 2.69, friction: 0.7, elasticity: 0.15 },
+  Marble: { density: 2.56, friction: 0.4, elasticity: 0.2 },
+  Cobblestone: { density: 2.3, friction: 0.7, elasticity: 0.1 },
+  Pebble: { density: 2.4, friction: 0.5, elasticity: 0.1 },
+  Sand: { density: 1.6, friction: 0.5, elasticity: 0.1 },
+  Grass: { density: 0.9, friction: 0.4, elasticity: 0.1 },
+  Metal: { density: 7.8, friction: 0.3, elasticity: 0.25 },
+  "Diamond Plate": { density: 7.8, friction: 0.3, elasticity: 0.25 },
+  "Corroded Metal": { density: 7.8, friction: 0.55, elasticity: 0.2 },
+  Foil: { density: 2.7, friction: 0.3, elasticity: 0.25 },
+  Fabric: { density: 0.1, friction: 0.35, elasticity: 0.3 },
+  Glass: { density: 2.4, friction: 0.2, elasticity: 0.2 },
+  Forcefield: { density: 0.7, friction: 0.3, elasticity: 0.5 },
+  Ice: { density: 0.9, friction: 0.02, elasticity: 0.15 },
+};
+const physicalOf = (p) => PHYSICAL[p.material] || PHYSICAL.Plastic;
 let havok = null; const welds = [];
 export const physicsReady = () => !!havok;
 function dropBody(e) { if (e.body) { e.body.dispose(); e.shape.dispose(); e.body = null; } }
@@ -383,16 +410,30 @@ export function syncBody(p, held) {
   const e = live.get(p.id); if (!e) return; dropBody(e); if (!havok || held) return;
   const s = V(p.size), id = Quaternion.Identity(), o = Vector3.Zero();
   let shape;
-  if (p.shape === "Ball") shape = new PhysicsShapeSphere(o, Math.min(...p.size) / 2, scene);
-  else if (p.shape === "Cylinder") shape = new PhysicsShapeCylinder(new Vector3(-s.x / 2, 0, 0), new Vector3(s.x / 2, 0, 0), Math.min(s.y, s.z) / 2, scene);
-  else if ((p.shape === "Wedge" || p.shape === "Corner")) { const h = new Mesh("hull", scene); shapeData(p.shape, p.size).applyToMesh(h); shape = new PhysicsShapeConvexHull(h, scene); h.dispose(); }
+  if (p.shape === "Ball" && Math.max(...p.size) - Math.min(...p.size) < 0.001) shape = new PhysicsShapeSphere(o, p.size[0] / 2, scene);
+  else if (p.shape === "Ball" || p.shape === "Wedge" || p.shape === "Corner") {
+    const h = new Mesh("hull", scene); shapeData(p.shape, p.size).applyToMesh(h);
+    shape = new PhysicsShapeConvexHull(h, scene); h.dispose();
+  } else if (p.shape === "Cylinder") shape = new PhysicsShapeCylinder(new Vector3(-s.x / 2, 0, 0), new Vector3(s.x / 2, 0, 0), Math.min(s.y, s.z) / 2, scene);
   else shape = new PhysicsShapeBox(o, id, s, scene);
-  shape.material = { friction: 0.6, restitution: 0.1 };
+  const physical = physicalOf(p);
+  shape.material = { friction: physical.friction, restitution: physical.elasticity };
   if (!p.canCollide) shape.isTrigger = true;
   const type = p.anchored ? PhysicsMotionType.STATIC : PhysicsMotionType.DYNAMIC;
   e.body = new PhysicsBody(e.mesh, type, false, scene); e.shape = shape; e.body.shape = shape;
-  const [x, y, z] = p.size, mass = Math.max(0.05, x * y * z * 0.7);
-  e.body.setMassProperties({ mass, centerOfMass: o, inertia: new Vector3((mass / 12) * (y * y + z * z), (mass / 12) * (x * x + z * z), (mass / 12) * (x * x + y * y)), inertiaOrientation: id });
+
+  const [x, y, z] = p.size, volume = x * y * z, mass = Math.max(0.001, volume * physical.density);
+  let inertia;
+  if (p.shape === "Ball") {
+    const rx = x / 2, ry = y / 2, rz = z / 2;
+    inertia = new Vector3(mass * (ry * ry + rz * rz) / 5, mass * (rx * rx + rz * rz) / 5, mass * (rx * rx + ry * ry) / 5);
+  } else if (p.shape === "Cylinder") {
+    const radius = Math.min(y, z) / 2;
+    inertia = new Vector3(mass * radius * radius / 2, mass * (3 * radius * radius + x * x) / 12, mass * (3 * radius * radius + x * x) / 12);
+  } else {
+    inertia = new Vector3(mass * (y * y + z * z) / 12, mass * (x * x + z * z) / 12, mass * (x * x + y * y) / 12);
+  }
+  e.body.setMassProperties({ mass, centerOfMass: o, inertia, inertiaOrientation: id });
 }
 export function syncWelds(list) {
   welds.splice(0).forEach((c) => c.dispose());
@@ -407,8 +448,11 @@ export function syncWelds(list) {
 }
 export async function startPhysics() {
   const h = await HavokPhysics();
-  scene.enablePhysics(new Vector3(0, -50, 0), new HavokPlugin(true, h)); havok = h;
-  const b = new PhysicsBody(ground, PhysicsMotionType.STATIC, false, scene); b.shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(256, 2, 256), scene); b.shape.material = { friction: 0.8, restitution: 0.05 };
+  // Roblox Workspace.Gravity defaults to 196.2 studs/s^2; the editor uses one world unit per stud.
+  scene.enablePhysics(new Vector3(0, -196.2, 0), new HavokPlugin(true, h)); havok = h;
+  const b = new PhysicsBody(ground, PhysicsMotionType.STATIC, false, scene);
+  b.shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(256, 2, 256), scene);
+  b.shape.material = { friction: 0.3, restitution: 0.5 };
 }
 placeCamera();
 
