@@ -154,7 +154,7 @@ const F3X_MATERIALS = {
 };
 const F3X_SURFACES = { 0: "Smooth", 1: "Glue", 2: "Weld", 3: "Studs", 4: "Inlet", 5: "Universal", 6: "Hinge", 7: "Motor" };
 const F3X_FACES = { 0: "Right", 1: "Top", 2: "Back", 3: "Left", 4: "Bottom", 5: "Front" };
-const F3X_MESHES = { 0: "Head", 1: "Sphere", 2: "Cylinder", 3: "Wedge", 4: "Block", 5: "File" };
+const F3X_MESHES = { 0: "Head", 1: "Block", 2: "Wedge", 3: "Sphere", 4: "Cylinder", 5: "File", 6: "Block" };
 const F3X_TYPES = {
   0: "Part", 1: "WedgePart", 2: "CornerWedgePart", 3: "VehicleSeat", 4: "Seat",
   5: "TrussPart", 6: "SpecialMesh", 7: "Texture", 8: "Decal", 9: "PointLight",
@@ -181,7 +181,7 @@ const f3xRotation = (d) => {
     const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
     w = (m10 - m01) / s; x = (m02 + m20) / s; y = (m12 + m21) / s; z = 0.25 * s;
   }
-  return [x || 0, y || 0, z || 0, w || 1];
+  return [Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0, Number.isFinite(z) ? z : 0, Number.isFinite(w) ? w : 1];
 };
 function f3xV3ToWorkspace(data) {
   if (!data || Number(data.Version ?? data.version) !== 3 || !Array.isArray(data.Items)) throw new Error("This JSON is not an F3X serialization-v3 export.");
