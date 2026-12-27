@@ -163,9 +163,9 @@ const F3X_TYPES = {
 };
 const f3xColor = (r, g, b) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 255).toString(16).padStart(2, "0")).join("");
 const f3xRotation = (d) => {
-  const m00 = Number(d[10]), m01 = Number(d[11]), m02 = Number(d[12]);
-  const m10 = Number(d[13]), m11 = Number(d[14]), m12 = Number(d[15]);
-  const m20 = Number(d[16]), m21 = Number(d[17]), m22 = Number(d[18]);
+  const m00 = Number(d[9]), m01 = Number(d[10]), m02 = Number(d[11]);
+  const m10 = Number(d[12]), m11 = Number(d[13]), m12 = Number(d[14]);
+  const m20 = Number(d[15]), m21 = Number(d[16]), m22 = Number(d[17]);
   const trace = m00 + m11 + m22;
   let x, y, z, w;
   if (trace > 0) {
@@ -189,25 +189,25 @@ function f3xV3ToWorkspace(data) {
   const idFor = (index) => index > 0 ? ids.get(index) || null : null;
   for (let index = 0; index < rows.length; index++) {
     const d = rows[index];
-    if (Array.isArray(d) && F3X_TYPES[Number(d[1])]) ids.set(index + 1, "f3x_" + (index + 1));
+    if (Array.isArray(d) && F3X_TYPES[Number(d[0])]) ids.set(index + 1, "f3x_" + (index + 1));
   }
   for (let index = 0; index < rows.length; index++) {
     const d = rows[index];
     if (!Array.isArray(d)) continue;
-    const type = Number(d[1]), className = F3X_TYPES[type], id = ids.get(index + 1);
+    const type = Number(d[0]), className = F3X_TYPES[type], id = ids.get(index + 1);
     if (!className) continue;
     if ([0, 1, 2, 3, 4, 5].includes(type)) {
-      const shape = ({ Part: ({ 0: "Normal", 1: "Ball", 2: "Cylinder" }[Number(d[33])] || "Normal"), WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" })[className];
-      const rawName = String(d[3] || ({ Part: "Part", WedgePart: "Wedge", CornerWedgePart: "CornerWedge", VehicleSeat: "VehicleSeat", Seat: "Seat", TrussPart: "Truss" }[className]));
+      const shape = ({ Part: ({ 0: "Normal", 1: "Ball", 2: "Cylinder" }[Number(d[32])] || "Normal"), WedgePart: "Wedge", CornerWedgePart: "Corner", VehicleSeat: "Vehicle Seat", Seat: "Seat", TrussPart: "Truss" })[className];
+      const rawName = String(d[2] || ({ Part: "Part", WedgePart: "Wedge", CornerWedgePart: "CornerWedge", VehicleSeat: "VehicleSeat", Seat: "Seat", TrussPart: "Truss" }[className]));
       const name = rawName.split("_B!")[0] || "Part";
       const surfaces = {};
-      for (const [face, value] of [["Top", d[27]], ["Bottom", d[28]], ["Front", d[29]], ["Back", d[30]], ["Left", d[31]], ["Right", d[32]]]) if (F3X_SURFACES[value] && F3X_SURFACES[value] !== "Smooth") surfaces[face] = F3X_SURFACES[value];
+      for (const [face, value] of [["Top", d[26]], ["Bottom", d[27]], ["Front", d[28]], ["Back", d[29]], ["Left", d[30]], ["Right", d[31]]]) if (F3X_SURFACES[value] && F3X_SURFACES[value] !== "Smooth") surfaces[face] = F3X_SURFACES[value];
       items.push({
-        id, k: "part", name, shape, parent: idFor(Number(d[2])),
-        size: [d[4], d[5], d[6]], pos: [d[7], d[8], d[9]], rot: f3xRotation(d),
-        color: f3xColor(d[19], d[20], d[21]), material: F3X_MATERIALS[Number(d[22])] || "Plastic",
-        anchored: Number(d[23]) === 1, canCollide: Number(d[24]) === 1,
-        reflectance: Number(d[25]) || 0, transparency: Number(d[26]) || 0,
+        id, k: "part", name, shape, parent: idFor(Number(d[1])),
+        size: [d[3], d[4], d[5]], pos: [d[6], d[7], d[8]], rot: f3xRotation(d),
+        color: f3xColor(d[18], d[19], d[20]), material: F3X_MATERIALS[Number(d[21])] || "Plastic",
+        anchored: Number(d[22]) === 1, canCollide: Number(d[23]) === 1,
+        reflectance: Number(d[24]) || 0, transparency: Number(d[25]) || 0,
         surfaces, mesh: null, decals: [], lights: {}, fx: {}
       });
     } else if (type === 15 || type === 18) {
@@ -218,30 +218,30 @@ function f3xV3ToWorkspace(data) {
   const parentPart = (d) => parts.get(idFor(Number(d[2])));
   for (const d of rows) {
     if (!Array.isArray(d)) continue;
-    const type = Number(d[1]), parent = parentPart(d);
+    const type = Number(d[0]), parent = parentPart(d);
     if (!parent) continue;
     if (type === 6) {
       parent.mesh = {
-        type: F3X_MESHES[Number(d[4])] || "Block",
-        meshLink: String(d[5] || ""), textureLink: String(d[6] || ""),
-        offset: [d[7], d[8], d[9]], scale: [d[10], d[11], d[12]],
-        tint: f3xColor(d[13], d[14], d[15])
+        type: F3X_MESHES[Number(d[3])] || "Block",
+        meshLink: String(d[4] || ""), textureLink: String(d[5] || ""),
+        offset: [d[6], d[7], d[8]], scale: [d[9], d[10], d[11]],
+        tint: f3xColor(d[12], d[13], d[14])
       };
     } else if (type === 7 || type === 8) {
-      parent.decals.push({ kind: type === 7 ? "Texture" : "Decal", link: String(d[4] || ""), transparency: Number(d[5]) || 0, face: F3X_FACES[Number(d[6])] || "Front", studs: [Number(d[7]) || 2, Number(d[8]) || 2] });
-    } else if ((type === 9 || type === 10 || type === 11) && Number(d[8]) === 1) {
+      parent.decals.push({ kind: type === 7 ? "Texture" : "Decal", link: String(d[3] || ""), transparency: Number(d[4]) || 0, face: F3X_FACES[Number(d[5])] || "Front", studs: [Number(d[6]) || 2, Number(d[7]) || 2] });
+    } else if ((type === 9 || type === 10 || type === 11) && Number(d[7]) === 1) {
       const kind = F3X_TYPES[type];
       parent.lights[kind] = {
-        brightness: Number(d[4]) || 1, color: f3xColor(d[5], d[6], d[7]),
-        shadows: Number(d[9]) === 1, range: Number(d[10]) || 16,
-        angle: Number(d[11]) || 90, face: F3X_FACES[Number(d[12])] || "Front"
+        brightness: Number(d[3]) || 1, color: f3xColor(d[4], d[5], d[6]),
+        shadows: Number(d[8]) === 1, range: Number(d[9]) || 16,
+        angle: Number(d[10]) || 90, face: F3X_FACES[Number(d[11])] || "Front"
       };
-    } else if (type === 12 && Number(d[4]) === 1) {
-      parent.fx.Smoke = { color: f3xColor(d[5], d[6], d[7]), size: Number(d[8]) || 1, velocity: Number(d[9]) || 1, opacity: Number(d[10]) || 0.5 };
-    } else if (type === 13 && Number(d[4]) === 1) {
-      parent.fx.Fire = { color: f3xColor(d[5], d[6], d[7]), secondary: f3xColor(d[8], d[9], d[10]), heat: Number(d[11]) || 9, size: Number(d[12]) || 5 };
-    } else if (type === 14 && Number(d[4]) === 1) {
-      parent.fx.Sparkles = { color: f3xColor(d[5], d[6], d[7]) };
+    } else if (type === 12 && Number(d[3]) === 1) {
+      parent.fx.Smoke = { color: f3xColor(d[4], d[5], d[6]), size: Number(d[7]) || 1, velocity: Number(d[8]) || 1, opacity: Number(d[9]) || 0.5 };
+    } else if (type === 13 && Number(d[3]) === 1) {
+      parent.fx.Fire = { color: f3xColor(d[4], d[5], d[6]), secondary: f3xColor(d[7], d[8], d[9]), heat: Number(d[10]) || 9, size: Number(d[11]) || 5 };
+    } else if (type === 14 && Number(d[3]) === 1) {
+      parent.fx.Sparkles = { color: f3xColor(d[4], d[5], d[6]) };
     }
   }
   if (!items.length) throw new Error("The F3X export contained no supported parts or groups.");
