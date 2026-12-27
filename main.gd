@@ -20,6 +20,7 @@ var selected: Node3D
 var selected_items: Array[Node3D] = []
 var tool_buttons := {}
 var action_buttons := {}
+var clear_all_button: Button
 var tool_windows := {}
 var explorer: PanelContainer
 var inspector: PanelContainer
@@ -146,6 +147,12 @@ func _ui():
  _action(actions,"Delete · Shift-X","141896298","142074644",_delete)
  _action(actions,"Export · Shift-P","141741337","142074569",_export)
  _action(actions,"Clone · Shift-C","142073926","142074563",_clone)
+ clear_all_button=Button.new()
+ clear_all_button.text="Clear All"
+ clear_all_button.tooltip_text="Clear all created parts"
+ clear_all_button.custom_minimum_size=Vector2(70,35)
+ clear_all_button.pressed.connect(_clear_all)
+ actions.add_child(clear_all_button)
  _action(actions,"Explorer · Shift-H","2326621485","",_toggle_explorer)
  var about=HBoxContainer.new()
  about.custom_minimum_size=Vector2(70,32)
@@ -221,6 +228,7 @@ func _status(t:String):
  _update_action_buttons()
 
 func _update_action_buttons():
+ if is_instance_valid(clear_all_button): clear_all_button.disabled=parts.is_empty()
  if action_buttons.is_empty(): return
  var can_select=not _targets().is_empty()
  var states={"Undo · Shift-Z":undo_stack.size()>1,"Redo · Shift-Y":not redo_stack.is_empty(),"Delete · Shift-X":can_select,"Export · Shift-P":can_select,"Clone · Shift-C":can_select,"Explorer · Shift-H":true}
@@ -667,6 +675,32 @@ func _particles():
   p.draw_pass_1=particle_mesh
   target.add_child(p)
  _save_history()
+
+func _clear_all():
+ if parts.is_empty():
+  _status("Workspace is already empty")
+  return
+ var confirmation=ConfirmationDialog.new()
+ confirmation.title="Clear all parts?"
+ confirmation.dialog_text="Delete every created part from the workspace? This can be undone with Undo."
+ confirmation.confirmed.connect(func():
+  for p in parts:
+   if is_instance_valid(p): p.queue_free()
+  parts.clear()
+  for child in get_children():
+   if child is Node3D and (child.name=="Model" or child.name=="Folder"):
+    child.queue_free()
+  selected_items.clear()
+  selected=null
+  inspector.visible=false
+  _save_history()
+  _refresh_selection_visuals()
+  _refresh_explorer()
+  _status("All parts cleared")
+  confirmation.queue_free())
+ confirmation.canceled.connect(func(): confirmation.queue_free())
+ ui_layer.add_child(confirmation)
+ confirmation.popup_centered()
 
 func _delete():
  var targets=_targets()
