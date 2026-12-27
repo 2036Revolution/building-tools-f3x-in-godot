@@ -1,15 +1,16 @@
-// Pictures and meshes are loaded from links, never from Roblox asset IDs.
+// Pictures and meshes can come from direct links or Roblox asset IDs.
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 
-const DECAL_STORE = "https://raw.githubusercontent.com/2036Revolution/roblox-asset-storage/main/decals/";
+const assetUrl = (id) => `https://assetdelivery.roblox.com/v1/asset/?id=${encodeURIComponent(id)}`;
+const robloxId = (value) => /^rbxassetid:\/\/(\d+)$/i.exec(String(value).trim())?.[1];
 
-// Turn what someone pastes into a direct file link. Returns null when it cannot be one.
+// Turn pasted IDs and Roblox asset URLs into a resolvable Roblox asset reference.
 export function toLink(text, kind) {
   let t = String(text).trim();
   if (!t) return "";
   const id = /^\d+$/.exec(t)?.[0] || /(?:rbxassetid:\/\/|[?&]id=|roblox\.com\/(?:library|catalog|asset|store\/asset)\/)(\d+)/i.exec(t)?.[1];
-  if (id && (!/^https?:/i.test(t) || /roblox\.com|rbxcdn/i.test(t))) return kind === "image" ? `${DECAL_STORE}${id}.png` : null;
+  if (id && (!/^https?:/i.test(t) || /roblox\.com|rbxcdn/i.test(t))) return `rbxassetid://${id}`;
   if (!/^https?:\/\//i.test(t)) { if (/^[\w-]+(\.[\w-]+)+\//.test(t)) t = "https://" + t; else return null; }
   try {
     const u = new URL(t);
@@ -26,14 +27,34 @@ export function toLink(text, kind) {
 const why = (e) => (e instanceof TypeError ? "that site is unreachable or doesn't let other sites load its files. Try a raw GitHub link." : e.message);
 
 const images = new Map();
+async function resolveRobloxImage(id, seen = new Set()) {
+  if (seen.has(id)) throw new Error("The Roblox decal contains a circular texture reference.");
+  seen.add(id);
+  const response = await fetch(assetUrl(id), { mode: "cors", credentials: "omit" });
+  if (!response.ok) throw new Error(`Roblox asset delivery returned ${response.status} for asset ${id}.`);
+  const blob = await response.blob(), type = blob.type || "application/octet-stream";
+  const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const signature = (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)
+    || (bytes[0] === 255 && bytes[1] === 216)
+    || (bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70)
+    || (bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80);
+  if (type.startsWith("image/") || signature) return URL.createObjectURL(blob);
+  const text = await blob.text();
+  const textureId = /(?:rbxassetid:\/\/|[?&]id=|roblox\.com\/asset\/\?id=)(\d+)/i.exec(text)?.[1];
+  if (textureId && textureId !== id) return resolveRobloxImage(textureId, seen);
+  throw new Error(`Roblox asset ${id} isn't a directly usable image or a decal with a readable texture reference.`);
+}
 export function loadImage(url) {
   if (!images.has(url)) {
-    images.set(url, new Promise((ok, bad) => {
-      const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
-      im.onload = () => ok(im);
-      im.onerror = () => { images.delete(url); bad(new Error("Couldn't load that image: the link isn't an image, or that site doesn't let other sites use its files. Try a raw GitHub link.")); };
-      im.src = url;
-    }));
+    images.set(url, (async () => {
+      const id = robloxId(url), src = id ? await resolveRobloxImage(id) : url;
+      return new Promise((ok, bad) => {
+        const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
+        im.onload = () => ok(im);
+        im.onerror = () => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); bad(new Error("Couldn't load that image: the link isn't an image, or that site doesn't let other sites load its files.")); };
+        im.src = src;
+      });
+    })().catch((e) => { images.delete(url); throw e; }));
   }
   return images.get(url);
 }
@@ -45,7 +66,7 @@ export function loadMesh(url, scene) {
 }
 
 async function fetchMesh(url, scene) {
-  const r = await fetch(url);
+  const id = robloxId(url), r = await fetch(id ? assetUrl(id) : url, { mode: "cors", credentials: "omit" });
   if (!r.ok) throw new Error(`the link answered with error ${r.status}.`);
   const buf = await r.arrayBuffer(), bytes = new Uint8Array(buf);
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 600));
