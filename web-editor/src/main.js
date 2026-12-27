@@ -6,7 +6,7 @@ import { S, all, boxOf, childrenOf, clickSelect, cloneSelection, emit, fromFile,
 import { cancelDrag, dragging, updateHandles } from "./handles.js";
 import { TOOLS, equip, manual, setRelayout, tool } from "./tools.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { downloadText, workspaceToLuau, workspaceFromLuau } from "./io.js";
+import { downloadText, workspaceToLuau, workspaceFromLuau, workspaceFromJSON } from "./io.js";
 import { dolly, look } from "./world.js";
 
 const $ = (id) => document.getElementById(id);
@@ -42,7 +42,7 @@ $("file").onchange = async (e) => {
     const text = await f.text(), name = f.name.toLowerCase();
     let data;
     if (name.endsWith(".lua") || name.endsWith(".luau")) data = workspaceFromLuau(text);
-    else if (name.endsWith(".json")) data = JSON.parse(text);
+    else if (name.endsWith(".json")) data = workspaceFromJSON(text);
     else if (name.endsWith(".rbxm")) throw new Error("Binary RBXM import is not enabled until a validated reader is integrated.");
     else throw new Error("Choose a .json, .lua, or .luau workspace file.");
     fromFile(data); notify("Workspace imported. Undo brings back the old one.");
