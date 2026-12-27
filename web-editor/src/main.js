@@ -50,7 +50,7 @@ function newTransferCode() {
 function transferDialog(mode = "export") {
   if (mode === "export" && !S.sel.length) { notify("Select at least one part to export.", "error"); return; }
   document.querySelector(".manual")?.remove();
-  if (mode === "export") newTransferCode();
+  if (mode === "export") newTransferCode(); else transferState.code = "";
   const exporting = mode === "export", selectedCount = selParts().length;
   const el = h("div", { className: "manual transfer", role: "dialog", "aria-label": exporting ? "Buildverse export" : "Buildverse import", style: { "--c": "#ffb000" } });
   const close = h("button", { className: "manual-x", ariaLabel: "Close", textContent: "×", onclick: () => el.remove() });
